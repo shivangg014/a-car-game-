@@ -20,6 +20,7 @@ export class View {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.pipeline = new RenderPipeline(this.renderer, config.effects);
 
+    this.groundAt = (x, z) => simulation.track.groundAt(x, z);
     this.scene = new THREE.Scene();
     this.sun = createEnvironment(this.scene, this.renderer, simulation.track, config.environment).sun;
     this.scene.add(createTrackMesh(simulation.track));
@@ -29,9 +30,9 @@ export class View {
       glb: carGlb && prepareCarGlb(carGlb, config.carModel.playerColors[i], config.carModel),
     }));
     this.models.forEach((m) => this.scene.add(m.group));
-    this.cameras = simulation.cars.map(() => new ChaseCamera(config.camera, config.car.topSpeed));
+    this.cameras = simulation.cars.map(() => new ChaseCamera(config.camera, config.car.topSpeed, this.groundAt));
 
-    this.particles = new Particles(this.scene, config.damage);
+    this.particles = new Particles(this.scene, config.damage, this.groundAt);
 
     // Each player's speed lines are on a layer only that player's camera can see.
     this.speedLines = this.cameras.map(({ camera }, i) => {
@@ -87,7 +88,7 @@ export class View {
       const toCar = (dx, dz) => ({ x: dx * cos - dz * sin, z: dx * sin + dz * cos });
       const severity = this.models[i].damage.hit(toCar(x - car.x, z - car.z), toCar(nx, nz), speed);
       if (!severity) return [];
-      const at = new THREE.Vector3(x, 0.35 + Math.random() * 0.25, z);
+      const at = new THREE.Vector3(x, car.y + 0.35 + Math.random() * 0.25, z);
       this.particles.burst(at, { x: -nx, z: -nz }, { x: car.vx, z: car.vz }, severity, carModel.playerColors[i]);
       this.cameras[i].addShake(damage.cameraShake * severity);
       return [{ car: i, severity }];
@@ -109,7 +110,7 @@ export class View {
     this.poses = this.simulation.cars.map((car, i) => {
       if (car.teleported) {
         car.teleported = false;
-        this.cameras[i].snap(car);
+        this.cameras[i].snap({ ...car, slope: this.simulation.track.slopeAt(car.x, car.z, car.heading) });
       }
       const from = car.previous;
       const pose = {
@@ -117,9 +118,17 @@ export class View {
         z: from.z + (car.z - from.z) * alpha,
         heading: from.heading + (car.heading - from.heading) * alpha,
       };
+      // Read the ground at the drawn position, so wheels stay on it between physics steps.
+      const { track } = this.simulation;
+      pose.y = this.groundAt(pose.x, pose.z);
+      pose.slope = track.slopeAt(pose.x, pose.z, pose.heading);
       const model = this.models[i];
-      model.group.position.set(pose.x, 0, pose.z);
-      model.group.rotation.y = pose.heading;
+      model.group.position.set(pose.x, pose.y, pose.z);
+      model.group.rotation.set(
+        -Math.atan(pose.slope), pose.heading, Math.atan(track.slopeAt(pose.x, pose.z, pose.heading + Math.PI / 2)), 'YXZ',
+      );
+      model.group.updateMatrixWorld();
+      model.lights.drape(this.groundAt);
       model.update(car, dt);
       const { nitro } = this.config;
       const boost = car.nitro.level;
@@ -135,12 +144,12 @@ export class View {
   }
 
   // Shadows only cover the area around one player at a time, which keeps them sharp.
-  #aimShadows({ x, z, heading }) {
+  #aimShadows({ x, y, z, heading }) {
     const { shadowReach, sunPosition } = this.config.environment;
     const ahead = shadowReach * 0.6;
     // Move in whole steps so shadow edges don't shimmer as the car drives.
     const snap = (v) => Math.round(v / 2) * 2;
-    this.sun.target.position.set(snap(x + Math.sin(heading) * ahead), 0, snap(z + Math.cos(heading) * ahead));
+    this.sun.target.position.set(snap(x + Math.sin(heading) * ahead), snap(y), snap(z + Math.cos(heading) * ahead));
     this.sun.position.set(...sunPosition).normalize().multiplyScalar(220).add(this.sun.target.position);
   }
 }

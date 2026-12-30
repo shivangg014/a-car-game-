@@ -22,8 +22,9 @@ export class CarPhysics {
   }
 
   // Put the car somewhere, standing still.
-  placeAt({ x, z, heading }) {
+  placeAt({ x, y = 0, z, heading }) {
     this.x = x;
+    this.y = y; // height of the ground under the car
     this.z = z;
     this.heading = heading;
     this.vx = 0;
@@ -40,10 +41,11 @@ export class CarPhysics {
 
   // Remember the pose before a step so rendering can interpolate.
   savePrevious() {
-    this.previous = { x: this.x, z: this.z, heading: this.heading };
+    this.previous = { x: this.x, y: this.y, z: this.z, heading: this.heading };
   }
 
-  step(controls, onGrass, dt) {
+  // slope: how steeply the ground rises ahead (0.08 = 8% uphill)
+  step(controls, onGrass, dt, slope = 0) {
     const c = this.config;
     const sin = Math.sin(this.heading);
     const cos = Math.cos(this.heading);
@@ -51,7 +53,7 @@ export class CarPhysics {
     let sideways = -this.vx * cos + this.vz * sin;
 
     this.nitro.step(controls.nitro && !(controls.brake > 0) && forward > -0.5, dt);
-    forward = this.#applyPedals(forward, controls, onGrass, dt);
+    forward = this.#applyPedals(forward, controls, onGrass, dt, slope);
 
     // Sliding: sideways speed fades at a rate set by grip.
     const targetGrip = controls.handbrake ? c.handbrakeGrip : onGrass ? c.grassGrip : c.grip;
@@ -80,12 +82,14 @@ export class CarPhysics {
     this.z += this.vz * dt;
   }
 
-  #applyPedals(speed, controls, onGrass, dt) {
+  #applyPedals(speed, controls, onGrass, dt, slope) {
     const c = this.config;
     const { brake, handbrake } = controls;
     const { level, active, config: boost } = this.nitro;
     const throttle = active ? 1 : controls.throttle; // nitro pushes even without the throttle
-    const topSpeed = onGrass ? c.grassTopSpeed : c.topSpeed * (1 + boost.topSpeedBoost * level);
+    const topSpeed = onGrass
+      ? c.grassTopSpeed
+      : c.topSpeed * (1 + boost.topSpeedBoost * level) * (1 - c.slopeTopSpeed * slope);
     const acceleration = c.acceleration * (1 + boost.accelerationBoost * level);
 
     if (throttle > 0) {
@@ -96,6 +100,7 @@ export class CarPhysics {
       if (speed > 0) speed = approach(speed, 0, c.brakeDeceleration * brake * dt);
       else speed -= c.reverseAcceleration * brake * Math.max(0, 1 + speed / c.reverseTopSpeed) * dt;
     }
+    speed -= c.slopePull * slope * dt; // after the pedals, so a stopped car can still pull away uphill
     const coasting = 1 - Math.max(throttle, brake);
     speed = approach(speed, 0, c.drag * coasting * dt);
     if (handbrake) speed = approach(speed, 0, c.handbrakeDeceleration * dt);

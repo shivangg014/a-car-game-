@@ -130,6 +130,7 @@ export class CarModel {
       new THREE.PlaneGeometry(2.7, 5.2).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({
         map: contactShadowTexture(), transparent: true, opacity: this.config.contactShadow, depthWrite: false, color: 0x000000,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -20,
       }),
     );
     mesh.position.y = 0.012;

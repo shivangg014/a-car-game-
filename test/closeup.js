@@ -50,3 +50,22 @@ export function orbit(player, position, target = [0, 0.5, 0], fov = 35, car = pl
 }
 
 export function chase(player) { delete game.view.cameras[player].update; }
+
+// Look at any place on the track: distance along the lap, then camera and target as
+// [right, up, forward] from there. Both views can be placed separately.
+export function look(player, s, position, target = [0, 1, 20], fov = 55) {
+  const { track } = game.simulation;
+  const chase = game.view.cameras[player];
+  const world = ([x, y, z]) => {
+    const p = track.pointAt(s + z, x);
+    return [p.x, p.y + y, p.z];
+  };
+  // The player's car comes along, because shadows and nearby detail follow it.
+  game.simulation.cars[player].placeAt(track.pointAt(s + target[2] * 0.5, player ? 3 : -3));
+  chase.update = (_, state, aspect) => {
+    chase.camera.position.set(...world(position));
+    chase.camera.lookAt(...world(target));
+    Object.assign(chase.camera, { fov, aspect });
+    chase.camera.updateProjectionMatrix();
+  };
+}

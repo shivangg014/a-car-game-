@@ -29,19 +29,64 @@ test('track: bends are drivable, one is tight, and sections never touch', () => 
   });
   const tightest = Math.min(...radii);
   console.log(`length ${track.length.toFixed(0)} m, tightest radius ${tightest.toFixed(1)} m`);
-  assert.ok(tightest > track.halfWidth + 3 && tightest < 30);
+  assert.ok(track.length > 3700 && track.length < 4300);
+  assert.ok(tightest > track.halfWidth + 13 && tightest < 35);
   assert.ok(radii.filter((r) => r > 300).length * track.spacing > 200, 'has straights');
-  for (const a of track.samples) {
-    for (const b of track.samples) {
+  // Every third point is plenty: they are 2 m apart
+  const some = track.samples.filter((_, i) => i % 3 === 0);
+  for (const a of some) {
+    for (const b of some) {
       if (Math.abs(track.delta(a.s, b.s)) < 80) continue;
       assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > track.config.width + 16);
     }
   }
 });
 
+test('hills: 4 or 5 of them, never steeper than allowed, and the ground meets the road', () => {
+  const { track } = new Simulation();
+  const { hills, maxSlope } = CONFIG.track;
+  assert.ok(hills.length >= 4 && hills.length <= 5);
+  let level = 0;
+  for (const p of track.samples) {
+    const next = track.pointAt(p.s + 1);
+    assert.ok(Math.abs(next.y - p.y) <= maxSlope);
+    if (Math.abs(p.y) < 0.2) level += track.spacing;
+    for (const lateral of [-12, -8, 0, 8, 12]) {
+      const q = track.pointAt(p.s, lateral);
+      assert.ok(Math.abs(track.groundAt(q.x, q.z) - q.y) < 0.06, 'road and shoulders sit on the ground');
+    }
+    // No sudden steps in the ground beside the road
+    for (let d = 10; d < 40; d += 1) {
+      const [a, b] = [track.pointAt(p.s, d), track.pointAt(p.s, d + 1)];
+      assert.ok(Math.abs(track.groundAt(a.x, a.z) - track.groundAt(b.x, b.z)) < 0.7);
+    }
+  }
+  assert.ok(level > track.length * 0.5, 'mostly flat');
+});
+
+test('cars slow slightly uphill, gain a little downhill and never leave the ground', () => {
+  const speed = (slope) => {
+    const car = new CarPhysics();
+    for (let t = 0; t < 20; t += DT) car.step(GAS, false, DT, slope);
+    return car.forwardSpeed / CONFIG.car.topSpeed;
+  };
+  assert.ok(speed(0.08) > 0.85 && speed(0.08) < 0.96, `uphill ${speed(0.08)}`);
+  assert.ok(speed(-0.08) > 1.03 && speed(-0.08) < 1.12, `downhill ${speed(-0.08)}`);
+  const parked = new CarPhysics();
+  for (let t = 0; t < 5; t += DT) parked.step(IDLE, false, DT, 0.08);
+  assert.ok(Math.abs(parked.forwardSpeed) < 0.1, 'does not roll away');
+
+  const sim = new Simulation();
+  skipCountdown(sim);
+  run(sim, 40, () => sim.cars.map((c) => {
+    assert.ok(Math.abs(c.y - sim.track.groundAt(c.x, c.z)) < 1e-9);
+    return autopilot(sim.track, c);
+  }));
+});
+
 test('a full 3-lap race finishes with sane results', () => {
   const sim = new Simulation();
-  run(sim, 400, () => [
+  run(sim, 700, () => [
     autopilot(sim.track, sim.cars[0], { lateral: -2 }),
     autopilot(sim.track, sim.cars[1], { lateral: 2, pace: 0.9 }),
   ], () => sim.race.phase === 'finished');

@@ -8,8 +8,9 @@ export class Minimap {
     const [minX, maxX] = [Math.min(...xs), Math.max(...xs)];
     const [minZ, maxZ] = [Math.min(...zs), Math.max(...zs)];
     const padding = 14;
-    const scale = (size - padding * 2) / (maxX - minX);
+    const scale = (size - padding * 2) / Math.max(maxX - minX, maxZ - minZ);
     const height = (maxZ - minZ) * scale + padding * 2;
+    size = (maxX - minX) * scale + padding * 2;
     this.toMap = (x, z) => [padding + (x - minX) * scale, padding + (z - minZ) * scale];
 
     const ratio = window.devicePixelRatio;
@@ -31,11 +32,11 @@ export class Minimap {
     ctx.clearRect(0, 0, ...this.size);
     ctx.lineJoin = 'round';
     ctx.strokeStyle = '#dfe6ee';
-    ctx.lineWidth = 5;
+    ctx.lineWidth = 4;
     ctx.stroke(this.outline);
 
     // Start line
-    const half = this.track.halfWidth * 1.6;
+    const half = this.track.halfWidth * 2.6;
     const a = this.track.pointAt(0, -half);
     const b = this.track.pointAt(0, half);
     ctx.strokeStyle = '#ffd34d';
@@ -50,7 +51,7 @@ export class Minimap {
     cars.forEach((car, i) => {
       ctx.fillStyle = this.colors[i];
       ctx.beginPath();
-      ctx.arc(...this.toMap(car.x, car.z), 6, 0, Math.PI * 2);
+      ctx.arc(...this.toMap(car.x, car.z), 5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     });

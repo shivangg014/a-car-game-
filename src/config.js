@@ -43,6 +43,9 @@ export const CONFIG = {
     gripRecovery: 5, // how fast grip returns after a slide
     handbrakeDeceleration: 9, // slowing while the handbrake is held
     handbrakeTurnBoost: 1.45, // extra rotation while the handbrake is held
+    // Hills
+    slopePull: 9.8, // gravity along the slope (m/s2 on a vertical drop)
+    slopeTopSpeed: 0.7, // change in top speed per unit of slope (8% uphill = -5.6%)
     // Grass
     grassTopSpeed: 20, // speed the car can hold on grass
     grassDeceleration: 20, // slowing on grass when above that speed
@@ -92,20 +95,44 @@ export const CONFIG = {
   },
 
   track: {
-    width: 14, // road width
+    width: 16, // road width: room for two cars and a truck side by side
     sampleSpacing: 2, // distance between points the curve is cut into
-    mapMargin: 45, // distance from the road to the fence at the map edge
-    edgeLineWidth: 0.35, // white lines at the road edges
+    mapMargin: 60, // distance from the road to the fence at the map edge
+    edgeLineWidth: 0.22, // white lines at the road edges
     centreDash: 4, // length of centre dashes and of the gaps between them
+    shoulder: 4, // strip beside the road that stays level with it
     // Centre line as [x, z], in driving direction. The curve is closed automatically.
     points: [
-      [-130, 140], [-50, 140], [30, 140], [110, 138], // start straight
-      [170, 112], [198, 55], [178, -5], [122, -36], // fast left-hand sweep
-      [75, -70], [30, -115], [-35, -138], [-115, -142], // right-left kink, then back straight
-      [-175, -142], [-192, -135], [-199, -118], [-192, -101], [-175, -94], // tight corner
-      [-125, -88], [-68, -80], [-24, -56], [-8, -18], [-26, 20], [-70, 40], // long right-hander
-      [-115, 44], [-160, 45], [-194, 58], [-208, 92], [-194, 126], [-160, 139], // long left-hander
+      [-260, 300], [-130, 300], [0, 300], [130, 300], [260, 296], // start straight
+      [370, 268], [440, 200], [455, 110], // fast sweeper
+      [425, 30], [378, -35], [368, -105], [408, -170], [425, -240], // S-bend
+      [385, -300], [300, -320], [180, -318], [60, -312], [-60, -310], // back straight
+      [-165, -290], [-212, -225], [-180, -160], [-90, -130], [20, -125], [130, -112], // long curve
+      [205, -84], [238, -62], [241, -29], [212, -5], [165, 8], [95, 20], [10, 26], [-80, 24], // tight corner 1
+      [-170, 34], [-250, 24], [-312, -36], [-352, -120], [-396, -190], // fast bends
+      [-432, -217], [-464, -207], [-478, -172], [-474, -100], [-462, 0], [-456, 100], // tight corner 2
+      [-436, 200], [-380, 274], // final sweeper
     ],
+    // Hills and dips. at: place on the lap (0-1), length: metres from foot to foot,
+    // height: metres (negative = dip). Steepest slope = height x 3.14 / length.
+    hills: [
+      { at: 0.155, height: 7, length: 300 },
+      { at: 0.265, height: -5, length: 220 },
+      { at: 0.505, height: 8.5, length: 340 },
+      { at: 0.655, height: -5.5, length: 240 },
+      { at: 0.955, height: 5, length: 210 },
+    ],
+    maxSlope: 0.08, // steepest road allowed (checked by the tests)
+  },
+
+  // Ground away from the road
+  terrain: {
+    cell: 4, // metres between height points
+    levelDistance: 18, // ground is level with the road this far from its centre
+    blendDistance: 70, // rolling ground reaches full height this far from the road
+    roll: 3.2, // height of the rolling ground in metres
+    farHills: 38, // height of the hills beyond the fence
+    farDistance: 1500, // how far the ground reaches beyond the fence
   },
 
   camera: {
@@ -114,14 +141,16 @@ export const CONFIG = {
     distance: 7.5, // distance behind the car
     speedDistance: 2, // extra distance at top speed
     height: 3.2, // height above the car
+    minGroundClearance: 1.2, // never closer to the ground than this
+    slopeFollow: 4, // how fast the view tips when a hill begins (higher = sooner)
     lookAhead: 6, // how far in front of the car the camera aims
     lookHeight: 1.1, // height of the aim point
     turnFollow: 5, // how fast the camera swings behind the car (higher = stiffer)
     zoomFollow: 3, // how fast distance and fov react to speed
     maxShake: 0.22, // strongest camera shake after a crash, in metres
     shakeFade: 6, // how fast that shake dies away
-    near: 0.3, // nearest visible distance
-    far: 1200, // furthest visible distance
+    near: 0.4, // nearest visible distance
+    far: 2200, // furthest visible distance
   },
 
   input: {
@@ -215,6 +244,6 @@ export const CONFIG = {
   },
 
   display: {
-    minimapSize: 190, // minimap width in pixels
+    minimapSize: 230, // longest side of the minimap in pixels
   },
 };

@@ -1,6 +1,7 @@
 // Car materials. Each car gets its own set, so changing one never affects the other.
 import * as THREE from 'three';
-import { canvasTexture, seededRandom } from '../textures.js';
+import { canvasTexture } from '../textures.js';
+import { seededRandom } from '../random.js';
 
 let shared = null; // textures are never changed, so both cars can use the same ones
 

@@ -4,7 +4,10 @@ import * as THREE from 'three';
 const damp = (rate, dt) => 1 - Math.exp(-rate * dt);
 
 export class ChaseCamera {
-  constructor(config, topSpeed) {
+  // groundAt(x, z): height of the ground
+  constructor(config, topSpeed, groundAt = () => 0) {
+    this.groundAt = groundAt;
+    this.slope = 0; // smoothed steepness of the road under the car
     this.config = config;
     this.topSpeed = topSpeed;
     this.camera = new THREE.PerspectiveCamera(config.fov, 1, config.near, config.far);
@@ -18,6 +21,7 @@ export class ChaseCamera {
   snap(pose) {
     this.heading = pose.heading;
     this.speedRatio = 0;
+    this.slope = pose.slope ?? 0;
   }
 
   addShake(amount) {
@@ -32,6 +36,8 @@ export class ChaseCamera {
     const ratio = Math.min(1, Math.abs(forwardSpeed) / this.topSpeed);
     this.speedRatio += (ratio - this.speedRatio) * damp(c.zoomFollow, dt);
 
+    this.slope += ((pose.slope ?? 0) - this.slope) * damp(c.slopeFollow, dt);
+
     const sin = Math.sin(this.heading);
     const cos = Math.cos(this.heading);
     const distance = c.distance + c.speedDistance * this.speedRatio;
@@ -41,10 +47,13 @@ export class ChaseCamera {
     const t = this.time;
     const across = shake * (Math.sin(t * 47) + Math.sin(t * 71.3)) * 0.5;
     const up = shake * (Math.sin(t * 59.7 + 1) + Math.sin(t * 83.1)) * 0.5;
-    this.camera.position.set(
-      pose.x - sin * distance - cos * across, c.height + up, pose.z - cos * distance + sin * across,
+    const x = pose.x - sin * distance - cos * across;
+    const z = pose.z - cos * distance + sin * across;
+    const y = pose.y + c.height - this.slope * distance;
+    this.camera.position.set(x, Math.max(y, this.groundAt(x, z) + c.minGroundClearance) + up, z);
+    this.camera.lookAt(
+      pose.x + sin * c.lookAhead, pose.y + c.lookHeight + this.slope * c.lookAhead, pose.z + cos * c.lookAhead,
     );
-    this.camera.lookAt(pose.x + sin * c.lookAhead, c.lookHeight, pose.z + cos * c.lookAhead);
     this.camera.fov = c.fov + c.fovSpeedBoost * this.speedRatio + effects.fov;
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();

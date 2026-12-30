@@ -5,7 +5,8 @@ const GRAVITY = 9.8;
 const UP = new THREE.Vector3(0, 0, 1);
 
 class Pool {
-  constructor(scene, geometry, material, count) {
+  constructor(scene, geometry, material, count, groundAt) {
+    this.groundAt = groundAt;
     this.mesh = new THREE.InstancedMesh(geometry, material, count);
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
@@ -31,8 +32,9 @@ class Pool {
         p.life -= dt;
         p.velocity.y -= GRAVITY * dt;
         p.position.addScaledVector(p.velocity, dt);
-        if (p.position.y < 0.02 && p.velocity.y < 0) {
-          p.position.y = 0.02;
+        const floor = this.groundAt(p.position.x, p.position.z) + 0.02;
+        if (p.position.y < floor && p.velocity.y < 0) {
+          p.position.y = floor;
           p.velocity.y *= -bounce;
           p.velocity.x *= 0.6;
           p.velocity.z *= 0.6;
@@ -58,16 +60,16 @@ class Pool {
 }
 
 export class Particles {
-  constructor(scene, config) {
+  constructor(scene, config, groundAt = () => 0) {
     this.config = config;
     this.amount = 1; // lowered by the quality setting
     this.sparks = new Pool(
       scene, new THREE.BoxGeometry(0.014, 0.014, 1),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 2.6, 0.7), fog: false }), config.sparkPool,
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 2.6, 0.7), fog: false }), config.sparkPool, groundAt,
     );
     this.debris = new Pool(
       scene, new THREE.TetrahedronGeometry(0.05).scale(1, 0.35, 1.5),
-      new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.4, flatShading: true }), config.debrisPool,
+      new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.4, flatShading: true }), config.debrisPool, groundAt,
     );
     this.debris.mesh.castShadow = true;
     // Set up colours now: adding them during the first crash would rebuild the shader.

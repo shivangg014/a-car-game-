@@ -1,7 +1,8 @@
 // Headlights, tail lights and reverse lights: their shape, glow and light on the road.
 import * as THREE from 'three';
 import { quad } from './geometryTools.js';
-import { canvasTexture, seededRandom } from '../textures.js';
+import { canvasTexture } from '../textures.js';
+import { seededRandom } from '../random.js';
 
 const X_IN = 0.45;
 const X_OUT = 0.8;
@@ -149,10 +150,10 @@ const roundTexture = () => poolTexture((ctx, w, h) => {
   ctx.fillRect(0, 0, w, w);
 });
 
-function groundPool(texture, color, width, length, z) {
+function groundPool(texture, color, width, length, z, pieces = 1) {
   const mesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(width, length).rotateX(-Math.PI / 2).rotateY(Math.PI),
-    new THREE.MeshBasicMaterial({ map: texture, color, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false }),
+    new THREE.PlaneGeometry(width, length, pieces > 1 ? 2 : 1, pieces).rotateX(-Math.PI / 2).rotateY(Math.PI),
+    new THREE.MeshBasicMaterial({ map: texture, color, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -30 }),
   );
   mesh.position.set(0, 0.02, z);
   mesh.userData.color = new THREE.Color(color);
@@ -177,7 +178,7 @@ export class CarLights {
     this.spot = new THREE.SpotLight(0xe6f0ff, config.spotIntensity, 40, 0.42, 0.9, 1.6);
     this.spot.position.set(0, 0.55, 2.25);
     this.spot.target.position.set(0, 0.2, 14);
-    this.beam = groundPool(beamTexture(), 0xeaf2ff, 13, 24, 14.2);
+    this.beam = groundPool(beamTexture(), 0xeaf2ff, 13, 24, 14.2, 12);
     this.brakePool = groundPool(roundTexture(), 0xff1408, 3.6, 3.4, -3.2);
     this.reversePool = groundPool(roundTexture(), 0xf2f6ff, 3.6, 4.5, -3.8);
     // Red glow around each lamp. The lamps can't simply be made brighter: film-like tone
@@ -189,6 +190,18 @@ export class CarLights {
       return halo;
     });
     parent.add(this.spot, this.spot.target, this.beam, this.brakePool, this.reversePool, ...this.halos);
+  }
+
+  // Lay the headlight beam over hills and dips. groundAt(x, z) gives the ground's height.
+  drape(groundAt) {
+    const points = this.beam.geometry.attributes.position;
+    const base = this.beam.matrixWorld;
+    const p = new THREE.Vector3();
+    for (let i = 0; i < points.count; i++) {
+      p.fromBufferAttribute(points, i).setY(0).applyMatrix4(base);
+      points.setY(i, groundAt(p.x, p.z) - p.y + 0.03);
+    }
+    points.needsUpdate = true;
   }
 
   // side: 'L' or 'R', the driver's left or right

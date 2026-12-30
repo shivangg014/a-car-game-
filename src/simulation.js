@@ -8,7 +8,7 @@ import { Track } from './track.js';
 export class Simulation {
   constructor(config = CONFIG) {
     this.config = config;
-    this.track = new Track(config.track);
+    this.track = new Track(config.track, config.terrain);
     this.cars = [new CarPhysics(config.car), new CarPhysics(config.car)];
     this.race = new Race(this.track, this.cars.length, config.race);
     this.impacts = [];
@@ -34,7 +34,8 @@ export class Simulation {
     const { race, track, cars } = this;
     cars.forEach((car, i) => {
       car.savePrevious();
-      car.step(this.#controlsFor(i, controls[i]), !track.isOnRoad(car.x, car.z), dt);
+      const slope = track.slopeAt(car.x, car.z, car.heading);
+      car.step(this.#controlsFor(i, controls[i]), !track.isOnRoad(car.x, car.z), dt, slope);
     });
     // Finished cars are ghosts, so they can't block whoever is still racing.
     if (!race.isFinished(0) && !race.isFinished(1)) {
@@ -48,6 +49,7 @@ export class Simulation {
       const hit = car.keepInside(track.bounds);
       if (hit) this.#reportImpact(i, hit);
     });
+    for (const car of cars) car.y = track.groundAt(car.x, car.z);
     race.step(cars, dt);
   }
 

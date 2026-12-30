@@ -1,21 +1,18 @@
 // Scenery and light: sky, sun, grass, trees and the fence round the map.
 import * as THREE from 'three';
 import { createSky } from './sky.js';
-import { seededRandom, speckledTexture } from './textures.js';
-import { LAYER, groundMaterial } from './trackMesh.js';
+import { groundGeometry } from './groundMesh.js';
+import { seededRandom } from './random.js';
+import { speckledTexture } from './textures.js';
 
 // Returns { sun } so the view can keep its shadows centred on each player.
 export function createEnvironment(scene, renderer, track, config) {
   createSky(scene, renderer, config);
   scene.fog = new THREE.Fog(config.skyHorizon, config.fogNear, config.fogFar);
 
-  const { minX, maxX, minZ, maxZ } = track.bounds;
-  const map = {
-    x: (minX + maxX) / 2, z: (minZ + maxZ) / 2, width: maxX - minX, depth: maxZ - minZ,
-  };
   const sun = addSun(scene, config);
-  addGrass(scene, map);
-  addFence(scene, map);
+  addGrass(scene, track);
+  addFence(scene, track);
   addTrees(scene, track, config);
   return { sun };
 }
@@ -35,34 +32,49 @@ function addSun(scene, config) {
   return sun;
 }
 
-function addGrass(scene, map) {
-  const size = 3000;
+function addGrass(scene, track) {
   const texture = speckledTexture('#5d9b45', ['#548f3e', '#66a64d', '#5a9742', '#6bab50'], { speckSize: 4 });
-  texture.repeat.setScalar(size / 14);
-  const grass = new THREE.Mesh(
-    new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2),
-    groundMaterial({ map: texture }),
-  );
-  grass.position.set(map.x, 0, map.z);
+  texture.repeat.setScalar(1 / 14);
+  const grass = new THREE.Mesh(groundGeometry(track), new THREE.MeshLambertMaterial({ map: texture }));
   grass.receiveShadow = true;
-  grass.renderOrder = LAYER.GRASS;
   scene.add(grass);
 }
 
-function addFence(scene, map) {
-  const material = new THREE.MeshLambertMaterial({ color: 0xe9e4d8 });
-  const add = (width, depth, x, z) => {
-    for (const y of [0.45, 1.05]) {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(width, 0.28, depth), material);
-      rail.position.set(x, y, z);
-      rail.castShadow = true;
-      scene.add(rail);
-    }
-  };
-  add(map.width, 0.2, map.x, map.z - map.depth / 2);
-  add(map.width, 0.2, map.x, map.z + map.depth / 2);
-  add(0.2, map.depth, map.x - map.width / 2, map.z);
-  add(0.2, map.depth, map.x + map.width / 2, map.z);
+// Wooden fence round the map edge, in short lengths that follow the ground.
+function addFence(scene, track) {
+  const { minX, maxX, minZ, maxZ } = track.bounds;
+  const corners = [[minX, minZ], [maxX, minZ], [maxX, maxZ], [minX, maxZ]];
+  const spans = corners.flatMap(([x, z], i) => {
+    const [x2, z2] = corners[(i + 1) % 4];
+    const count = Math.round(Math.hypot(x2 - x, z2 - z) / 5);
+    const at = (k) => [x + ((x2 - x) * k) / count, z + ((z2 - z) * k) / count];
+    return Array.from({ length: count }, (_, k) => [at(k), at(k + 1)]);
+  });
+  const material = new THREE.MeshStandardMaterial({ color: 0xb9ab92, roughness: 0.9 });
+  const rails = new THREE.InstancedMesh(new THREE.BoxGeometry(0.1, 0.2, 1), material, spans.length * 2);
+  const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.18, 1.9, 0.18).translate(0, 0.45, 0), material, spans.length);
+  const place = new THREE.Object3D();
+  spans.forEach(([a, b], i) => {
+    const from = new THREE.Vector3(a[0], track.groundAt(...a), a[1]);
+    const to = new THREE.Vector3(b[0], track.groundAt(...b), b[1]);
+    place.scale.set(1, 1, 1);
+    place.rotation.set(0, 0, 0);
+    place.position.copy(from);
+    place.updateMatrix();
+    posts.setMatrixAt(i, place.matrix);
+    [0.5, 1.05].forEach((height, k) => {
+      place.position.copy(from).lerp(to, 0.5);
+      place.lookAt(to);
+      place.position.y += height;
+      place.scale.z = from.distanceTo(to) + 0.1;
+      place.updateMatrix();
+      rails.setMatrixAt(i * 2 + k, place.matrix);
+    });
+  });
+  for (const mesh of [rails, posts]) {
+    mesh.castShadow = true;
+    scene.add(mesh);
+  }
 }
 
 function addTrees(scene, track, config) {
@@ -88,7 +100,7 @@ function addTrees(scene, track, config) {
       geometry, new THREE.MeshLambertMaterial({ color, flatShading: true }), spots.length,
     );
     spots.forEach((spot, i) => {
-      place.position.set(spot.x, 0, spot.z);
+      place.position.set(spot.x, track.groundAt(spot.x, spot.z) - 0.05, spot.z);
       place.rotation.y = spot.turn;
       place.scale.setScalar(spot.scale);
       place.updateMatrix();
