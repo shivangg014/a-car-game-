@@ -47,16 +47,21 @@ export class Obstacles {
 
   * #contacts(car, i) {
     const radius = car.config.collisionRadius;
+    let circle = car.collisionCircles()[i];
+    let near = this.track.nearest(circle.x, circle.z);
     for (const block of this.blocks) {
-      const circle = car.collisionCircles()[i];
-      const contact = this.#touchBlock(block, circle, radius);
-      if (contact) yield contact;
+      const contact = this.#touchBlock(block, circle, radius, near);
+      if (!contact) continue;
+      yield contact;
+      circle = car.collisionCircles()[i]; // the car has been moved
+      near = this.track.nearest(circle.x, circle.z);
     }
     const { x, z } = car.collisionCircles()[i];
     for (const dx of [-1, 0, 1]) {
       for (const dz of [-1, 0, 1]) {
         for (const post of this.posts.get(this.#key(x + dx * CELL, z + dz * CELL)) ?? []) {
-          const circle = car.collisionCircles()[i];
+          if ((post.x - x) ** 2 + (post.z - z) ** 2 > 36) continue; // far away
+          circle = car.collisionCircles()[i];
           const [px, pz] = [post.x - circle.x, post.z - circle.z];
           const distance = Math.hypot(px, pz) || 1e-6;
           const depth = radius + post.radius - distance;
@@ -68,8 +73,7 @@ export class Obstacles {
     }
   }
 
-  #touchBlock({ kind, middle, reach, left, right }, { x, z }, radius) {
-    const near = this.track.nearest(x, z);
+  #touchBlock({ kind, middle, reach, left, right }, { x, z }, radius, near) {
     const along = this.track.delta(middle, near.s);
     if (Math.abs(along) > reach + radius || near.lateral < left - radius || near.lateral > right + radius) return null;
     // Nearest point of the block, in track directions: a = along, l = to the right

@@ -11,12 +11,14 @@ Loops (should repeat without a gap):
 - `nitro_loop`: nitro or jet roar
 - `tyre_screech`: tyres sliding on asphalt
 - `grass`: driving on grass or dirt
+- `mud`: driving through deep, wet mud
 - `wind`: wind at speed
 
 Played once:
 
 - `nitro_start`, `nitro_end`: ignition and shut-off
 - `gear_shift`
+- `splash`: hitting a puddle of mud
 - `crash_car`, `crash_barrier`, `crash_wall`, `crash_tree`, `crash_truck`
 - `truck_horn`
 - `beep` (countdown), `go`, `checkpoint`, `lap`, `finish`, `missed`

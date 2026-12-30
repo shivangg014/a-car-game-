@@ -1,6 +1,7 @@
 // Shared map in the middle of the screen: track outline plus a dot per car.
 export class Minimap {
-  constructor(canvas, track, colors, size) {
+  // mud: the muddy sections as [{ from, to }]
+  constructor(canvas, track, colors, size, mud = []) {
     this.track = track;
     this.ring = ['#ff5a52', '#5c92ff'];
     this.colors = colors.map((c) => `#${c.toString(16).padStart(6, '0')}`);
@@ -26,6 +27,13 @@ export class Minimap {
     this.outline = new Path2D();
     track.samples.forEach((p) => this.outline.lineTo(...this.toMap(p.x, p.z)));
     this.outline.closePath();
+    this.mud = new Path2D();
+    for (const { from, to } of mud) {
+      for (let s = from; s <= to; s += 4) {
+        const p = track.pointAt(s);
+        this.mud[s === from ? 'moveTo' : 'lineTo'](...this.toMap(p.x, p.z));
+      }
+    }
   }
 
   // next: index of each player's next gate
@@ -36,6 +44,9 @@ export class Minimap {
     ctx.strokeStyle = '#dfe6ee';
     ctx.lineWidth = 4;
     ctx.stroke(this.outline);
+    ctx.strokeStyle = '#8a5527'; // mud
+    ctx.lineWidth = 9;
+    ctx.stroke(this.mud);
 
     // Start line
     const half = this.track.halfWidth * 2.6;

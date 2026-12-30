@@ -77,8 +77,9 @@ class Truck {
 }
 
 export class Trucks {
-  constructor(track, config, carConfig) {
+  constructor(track, config, carConfig, mud = null) {
     this.track = track;
+    this.mud = mud;
     this.config = config;
     this.carConfig = carConfig;
     this.random = seededRandom(config.randomSeed);
@@ -111,6 +112,12 @@ export class Trucks {
       const bend = Math.abs(track.curvatureAt(truck.s + d, 12));
       const corner = Math.sqrt(c.cornerForce / Math.max(bend, 1e-4));
       target = Math.min(target, Math.sqrt(corner ** 2 + 2 * c.braking * 0.6 * d));
+    }
+    // and for mud, until the back is out of it. The gap kept to other trucks stops pile-ups.
+    for (let d = -truck.length; this.mud && d <= 45; d += 6) {
+      if (!this.mud.sectionAt(track.wrap(truck.s + d))) continue;
+      const slow = this.carConfig.topSpeed * c.speed * this.mud.config.truckSpeed;
+      target = Math.min(target, Math.sqrt(slow ** 2 + 2 * c.braking * 0.3 * Math.max(0, d)));
     }
     // Keep well apart from the truck ahead, in either lane, so two never block the road.
     for (const other of this.list) {

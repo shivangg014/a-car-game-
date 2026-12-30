@@ -200,8 +200,13 @@ class Game {
     const now = performance.now();
     if (now < (this.nextRumble ?? 0)) return; // short overlapping pulses, not one per frame
     this.nextRumble = now + 100;
-    this.simulation.cars.forEach(({ nitro }, i) => {
-      if (nitro.active) this.input.rumble(this.devices[i], rumbleStrong, rumbleWeak, 160);
+    const { mud } = CONFIG;
+    this.devices.forEach((device, i) => {
+      const car = this.simulation.cars[i];
+      const wet = car.mud * Math.min(1, Math.abs(car.forwardSpeed) / 12) * (0.6 + 0.4 * Math.random());
+      const strong = Math.max(car.nitro.active ? rumbleStrong : 0, mud.rumbleStrong * wet);
+      const weak = Math.max(car.nitro.active ? rumbleWeak : 0, mud.rumbleWeak * wet);
+      if (strong + weak > 0.03) this.input.rumble(device, strong, weak, 160);
     });
   }
 

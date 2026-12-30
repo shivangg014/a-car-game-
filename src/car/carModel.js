@@ -10,6 +10,7 @@ import { buildSpoiler } from './carSpoiler.js';
 import { buildWheel } from './carWheels.js';
 import { contactShadowTexture } from '../textures.js';
 
+const MUD_COLOR = new THREE.Color(0.08, 0.05, 0.028);
 let blueprint = null; // geometry is slow to build, so both cars start from the same one
 
 function getBlueprint(config) {
@@ -39,6 +40,19 @@ export class CarModel {
     this.flames = new ExhaustFlames(this.group, CONFIG.nitro);
     this.damage = new CarDamage(this, CONFIG.damage, config);
     this.group.add(this.#contactShadow());
+  }
+
+  // Mud on the car: 0 clean to 1 covered
+  setDirt(amount) {
+    const { paint, rubber, alloy, glass } = this.materials;
+    if (paint?.userData.dirt) paint.userData.dirt.value = amount;
+    for (const [material, share] of [[rubber, 0.9], [alloy, 0.8], [glass, 0.35]]) {
+      if (!material) continue;
+      material.userData.clean ??= { color: material.color.clone(), roughness: material.roughness };
+      const { color, roughness } = material.userData.clean;
+      material.color.copy(color).lerp(MUD_COLOR, amount * share);
+      material.roughness = roughness + (0.8 - roughness) * amount * share;
+    }
   }
 
   // state: the car's physics object; only its plain read-only values are used.

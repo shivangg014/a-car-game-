@@ -6,7 +6,8 @@ export const TREE_KINDS = ['oak', 'maple', 'birch', 'spruce'];
 
 export class Scenery {
   // markers: poles that must be kept clear, as [{ kind, x, z, radius }]
-  constructor(track, tunnels, config, markers) {
+  constructor(track, tunnels, config, markers, mud = null) {
+    this.mud = mud;
     this.markers = markers;
     this.track = track;
     this.tunnels = tunnels;
@@ -113,6 +114,9 @@ export class Scenery {
       if (s - previous > 11) previous = s;
     }
     for (const { from } of tunnels.list) for (const side of [-1, 1]) add('tunnel', from - 70, side * (track.halfWidth + 2.6), 1.1, 0);
+    for (const { from } of this.mud?.sections ?? []) {
+      for (const side of [-1, 1]) add('slippery', from - this.mud.config.signDistance, side * (track.halfWidth + 2.6), 1.1, 0);
+    }
     return signs;
   }
 

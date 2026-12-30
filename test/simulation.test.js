@@ -543,3 +543,60 @@ test('crashes are reported at the point of contact, and gentle contact is not', 
   const [wall] = sim.takeImpacts();
   assert.ok(wall.car === 0 && Math.abs(wall.x - maxX) < 0.01 && wall.nx === 1);
 });
+
+test('mud: placed clear of checkpoints, tunnels and slopes, with a dry strip for one car', () => {
+  const { track, mud, tunnels, race } = new Simulation();
+  assert.equal(mud.sections.length, 2);
+  for (const m of mud.sections) {
+    assert.ok(m.to - m.from > 35 && m.to - m.from < 45);
+    for (let s = m.from; s < m.to; s += 4) {
+      assert.ok(tunnels.depthAt(s) < -50);
+      assert.ok(Math.abs(track.heightAtDistance(s + 1) - track.heightAtDistance(s)) < 0.02);
+      for (const g of race.gates) assert.ok(Math.abs(track.delta(g.s, s)) > 60);
+    }
+    const car = new CarPhysics();
+    car.placeAt(track.pointAt(m.middle, m.dryLateral));
+    assert.ok(mud.underWheels(car).every((d) => d < 0.15), 'one car fits on the dry strip');
+    car.placeAt(track.pointAt(m.middle, -m.dry * 2));
+    assert.ok(mud.underWheels(car).every((d) => d > 0.9));
+  }
+  assert.ok(Math.abs(track.curvatureAt(mud.sections[0].middle, 40)) < 1 / 300, 'one on a fairly straight section');
+});
+
+test('mud: half the top speed, half the effect with two wheels, weak nitro, never stuck, clean after 2 s', () => {
+  const c = CONFIG.car;
+  const settle = (wheels, controls = GAS) => {
+    const car = new CarPhysics();
+    for (let t = 0; t < 14; t += DT) car.step(controls, false, DT, 0, wheels);
+    return car;
+  };
+  const all = settle([1, 1, 1, 1]).forwardSpeed / c.topSpeed;
+  const half = settle([1, 0, 1, 0]).forwardSpeed / c.topSpeed;
+  assert.ok(all > 0.46 && all < 0.52, `deep mud ${all}`);
+  assert.ok(half > 0.7 && half < 0.78, `two wheels ${half}`);
+  // Entering at full nitro speed slows smoothly
+  const fast = new CarPhysics();
+  fast.vz = 68;
+  let last = 68;
+  for (let t = 0; t < 1; t += DT) {
+    fast.step({ ...GAS, nitro: true }, false, DT, 0, [1, 1, 1, 1]);
+    assert.ok(last - fast.forwardSpeed < 0.6 && fast.forwardSpeed > 0);
+    last = fast.forwardSpeed;
+  }
+  const dry = new CarPhysics();
+  drive(dry, { ...GAS, nitro: true }, 1);
+  assert.ok(fast.nitro.fuel < dry.nitro.fuel - 0.1, 'nitro drains faster');
+  assert.equal(fast.muddyTyres, 1);
+  drive(fast, GAS, CONFIG.mud.tyreSeconds + 0.1);
+  assert.equal(fast.muddyTyres, 0);
+  // From a standstill in the deepest part of each section, a car drives out
+  const sim = new Simulation();
+  skipCountdown(sim);
+  for (const m of sim.mud.sections) {
+    for (const lateral of [-6, 0, 6]) {
+      sim.cars[0].placeAt(sim.track.pointAt(m.middle, lateral));
+      run(sim, 5, () => [autopilot(sim.track, sim.cars[0], { lateral }), IDLE]);
+      assert.ok(sim.track.delta(m.to, sim.track.nearest(sim.cars[0].x, sim.cars[0].z).s) > 0, 'drove out');
+    }
+  }
+});

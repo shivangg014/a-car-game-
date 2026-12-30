@@ -112,10 +112,23 @@ function addSigns(scene, signs, metal) {
     ctx.fill();
   });
 
+  const slippery = triangle((ctx) => { // a car above two wavy skid marks
+    ctx.fillRect(100, 108, 56, 30);
+    ctx.fillRect(88, 132, 80, 22);
+    ctx.lineWidth = 9;
+    for (const x of [104, 152]) {
+      ctx.beginPath();
+      ctx.moveTo(x, 162);
+      ctx.bezierCurveTo(x + 24, 176, x - 24, 192, x, 208);
+      ctx.stroke();
+    }
+  });
+
   const kinds = {
     arrow: { map: arrow, width: 1.9, height: 0.95, up: 1.45 },
     bend: { map: bend, width: 1.15, height: 1.15, up: 2.1 },
     tunnel: { map: tunnel, width: 1.15, height: 1.15, up: 2.1 },
+    slippery: { map: slippery, width: 1.5, height: 1.5, up: 2.2 },
   };
   for (const [kind, { map, width, height, up }] of Object.entries(kinds)) {
     const material = new THREE.MeshStandardMaterial({

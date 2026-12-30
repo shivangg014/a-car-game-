@@ -15,8 +15,9 @@ const approach = (v, target, step) => (v < target ? Math.min(target, v + step) :
 const damp = (rate, dt) => 1 - Math.exp(-rate * dt);
 
 export class CarPhysics {
-  constructor(config = CONFIG.car, nitroConfig = CONFIG.nitro) {
+  constructor(config = CONFIG.car, nitroConfig = CONFIG.nitro, mudConfig = CONFIG.mud) {
     this.config = config;
+    this.mudConfig = mudConfig;
     this.nitro = new Nitro(nitroConfig);
     this.placeAt({ x: 0, z: 0, heading: 0 });
   }
@@ -34,6 +35,9 @@ export class CarPhysics {
     this.forwardSpeed = 0;
     this.braking = false; // for the brake and reverse lights
     this.reversing = false;
+    this.wheelMud = [0, 0, 0, 0]; // mud under each wheel, 0-1
+    this.mud = 0; // their average
+    this.muddyTyres = 0; // 1 in mud, then falls to 0 over a couple of seconds
     this.nitro.stop();
     this.teleported = true; // tells the renderer not to blend from the old position
     this.savePrevious();
@@ -45,18 +49,26 @@ export class CarPhysics {
   }
 
   // slope: how steeply the ground rises ahead (0.08 = 8% uphill)
-  step(controls, onGrass, dt, slope = 0) {
+  // wheelMud: mud under each wheel (0-1), or null when there is none near
+  step(controls, onGrass, dt, slope = 0, wheelMud = null) {
     const c = this.config;
+    const m = this.mudConfig;
+    this.wheelMud = wheelMud ?? [0, 0, 0, 0];
+    this.mud = this.wheelMud.reduce((a, b) => a + b) / 4;
+    this.muddyTyres = Math.max(this.mud, this.muddyTyres - dt / m.tyreSeconds);
+    // Share of normal: full effect in deep mud, half with two wheels in it
+    const inMud = (share) => 1 - (1 - share) * this.mud;
+    const tyres = 1 - (1 - m.tyreGrip) * this.muddyTyres;
     const sin = Math.sin(this.heading);
     const cos = Math.cos(this.heading);
     let forward = this.vx * sin + this.vz * cos;
     let sideways = -this.vx * cos + this.vz * sin;
 
-    this.nitro.step(controls.nitro && !(controls.brake > 0) && forward > -0.5, dt);
+    this.nitro.step(controls.nitro && !(controls.brake > 0) && forward > -0.5, dt, this.mud, m.nitroDrain);
     forward = this.#applyPedals(forward, controls, onGrass, dt, slope);
 
     // Sliding: sideways speed fades at a rate set by grip.
-    const targetGrip = controls.handbrake ? c.handbrakeGrip : onGrass ? c.grassGrip : c.grip;
+    const targetGrip = controls.handbrake ? c.handbrakeGrip : (onGrass ? c.grassGrip : c.grip) * Math.min(tyres, inMud(m.grip));
     if (targetGrip < this.grip) this.grip = targetGrip;
     else this.grip += (targetGrip - this.grip) * damp(c.gripRecovery, dt);
     sideways *= Math.exp(-this.grip * dt);
@@ -73,7 +85,7 @@ export class CarPhysics {
     this.steerAngle += (controls.steer * maxAngle - this.steerAngle) * damp(c.steerRate, dt);
 
     let turnRate = (forward / c.wheelbase) * Math.tan(this.steerAngle);
-    const maxTurnRate = c.maxCorneringForce / Math.max(Math.abs(forward), 1);
+    const maxTurnRate = (c.maxCorneringForce * Math.min(tyres, inMud(m.cornering))) / Math.max(Math.abs(forward), 1);
     turnRate = clamp(turnRate, -maxTurnRate, maxTurnRate);
     if (controls.handbrake) turnRate *= c.handbrakeTurnBoost;
     this.heading -= turnRate * dt; // turning right lowers the heading
@@ -85,12 +97,15 @@ export class CarPhysics {
   #applyPedals(speed, controls, onGrass, dt, slope) {
     const c = this.config;
     const { brake, handbrake } = controls;
-    const { level, active, config: boost } = this.nitro;
+    const { active, config: boost } = this.nitro;
+    const m = this.mudConfig;
+    const inMud = (share) => 1 - (1 - share) * this.mud;
+    const level = this.nitro.level * inMud(m.nitroPush);
     const throttle = active ? 1 : controls.throttle; // nitro pushes even without the throttle
     const topSpeed = onGrass
-      ? c.grassTopSpeed
-      : c.topSpeed * (1 + boost.topSpeedBoost * level) * (1 - c.slopeTopSpeed * slope);
-    const acceleration = c.acceleration * (1 + boost.accelerationBoost * level);
+      ? c.grassTopSpeed * inMud(0.8)
+      : c.topSpeed * inMud(m.topSpeed) * (1 + boost.topSpeedBoost * level) * (1 - c.slopeTopSpeed * slope);
+    const acceleration = c.acceleration * inMud(m.acceleration) * (1 + boost.accelerationBoost * level);
 
     if (throttle > 0) {
       if (speed < 0) speed = approach(speed, 0, c.brakeDeceleration * throttle * dt);
@@ -104,7 +119,7 @@ export class CarPhysics {
     const coasting = 1 - Math.max(throttle, brake);
     speed = approach(speed, 0, c.drag * coasting * dt);
     if (handbrake) speed = approach(speed, 0, c.handbrakeDeceleration * dt);
-    if (!onGrass && speed > topSpeed) speed = approach(speed, topSpeed, boost.slowdown * dt);
+    if (!onGrass && speed > topSpeed) speed = approach(speed, topSpeed, (boost.slowdown + (m.deceleration - boost.slowdown) * this.mud) * dt);
     if (onGrass && Math.abs(speed) > topSpeed) {
       speed = approach(speed, Math.sign(speed) * topSpeed, c.grassDeceleration * dt);
     }

@@ -19,13 +19,14 @@ export class Nitro {
     this.idle = 0; // seconds since last use
   }
 
-  step(pressed, dt) {
+  // mud: 0-1; drain: how much faster the tank empties in deep mud
+  step(pressed, dt, mud = 0, drain = 1) {
     const c = this.config;
     if (!pressed) this.locked = false;
     this.active = Boolean(pressed) && !this.locked && this.fuel > 0;
     if (this.active) {
       this.idle = 0;
-      this.fuel = Math.max(0, this.fuel - dt / c.duration);
+      this.fuel = Math.max(0, this.fuel - (dt / c.duration) * (1 + (drain - 1) * mud));
       if (this.fuel === 0) this.locked = true;
     } else {
       this.idle += dt;

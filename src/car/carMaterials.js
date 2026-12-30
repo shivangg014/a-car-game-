@@ -104,18 +104,20 @@ function plateTexture(text) {
 
 // Adds metallic flakes and wear to the paint shader. `wear` (0-1 per vertex) comes from
 // damage.js: scratches expose primer and bare metal and dull the clear coat.
-export function extendPaint(material, strength) {
+export function extendPaint(material, strength, dirt = { value: 0 }) {
   const { flakes } = sharedTextures();
   material.onBeforeCompile = (shader) => {
     shader.uniforms.flakeMap = { value: flakes };
     shader.uniforms.flakeStrength = { value: strength };
+    shader.uniforms.dirt = dirt;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float wear;\nvarying float vWear;\nvarying vec3 vBody;\nvarying vec3 vBodyNormal;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWear = wear;\nvBody = position;\nvBodyNormal = normal;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform sampler2D flakeMap;
-        uniform float flakeStrength;
+        uniform float flakeStrength, dirt;
+        float mudOn = 0.0;
         varying float vWear;
         varying vec3 vBody;
         varying vec3 vBodyNormal;
@@ -134,13 +136,24 @@ export function extendPaint(material, strength) {
           scuff = clamp(vWear * (lines * 1.5 + smoothstep(0.6, 0.95, patchy * 0.55 + vWear * 0.6) * 0.6), 0.0, 1.0);
           vec3 exposed = mix(vec3(0.42), vec3(0.1), smoothstep(0.4, 0.7, coarse));
           diffuseColor.rgb = mix(diffuseColor.rgb, exposed, scuff * 0.85);
+        }
+        if (dirt > 0.005) { // mud splatter, thickest low down
+          float drops = onBody(vec2(0.021)).r * 0.6 + onBody(vec2(0.06)).g * 0.28 + onBody(vec2(0.17)).b * 0.12;
+          float low = 1.15 - smoothstep(0.2, 1.15, vBody.y) * 0.75;
+          float edge = 1.0 - dirt * low * 0.5;
+          mudOn = smoothstep(edge - 0.02, edge + 0.05, drops + 0.12);
+          float film = dirt * low * 0.3; // thin dirty film between the splashes
+          vec3 mudColor = vec3(0.075, 0.046, 0.025) * (0.6 + 0.6 * drops);
+          diffuseColor.rgb = mix(diffuseColor.rgb, mudColor, max(mudOn, film));
+          mudOn = max(mudOn, film * 0.8);
         }`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.75, scuff);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.75, max(scuff, mudOn));')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - mudOn;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         normal = normalize(normal + (onBody(vec2(2.6)).rgb - 0.5) * flakeStrength);`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
         #ifdef USE_CLEARCOAT
-          material.clearcoat *= 1.0 - scuff * 0.9;
+          material.clearcoat *= 1.0 - max(scuff, mudOn) * 0.95;
         #endif`);
   };
 }
@@ -161,7 +174,9 @@ export function createCarMaterials(player, config) {
     color: config.playerColors[player], metalness: config.paintMetalness, roughness: config.paintRoughness,
     clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: config.reflectionStrength,
   });
-  extendPaint(paint, config.paintFlakes);
+  const dirt = { value: 0 }; // 0-1, shared by all the bodywork that gets muddy
+  extendPaint(paint, config.paintFlakes, dirt);
+  paint.userData.dirt = dirt;
 
   return {
     paint,

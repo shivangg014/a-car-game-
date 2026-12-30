@@ -186,7 +186,7 @@ export class CarLights {
     this.repair();
 
     // Lights up other cars and scenery ahead; the road itself uses the pool.
-    this.spot = new THREE.SpotLight(0xe6f0ff, config.spotIntensity, 40, 0.42, 0.9, 1.6);
+    this.spot = new THREE.SpotLight(0xe6f0ff, config.spotIntensity, 40, 0.42, 0.9, 1); // fades gently, so that things close to the car don't burn out
     this.spot.position.set(0, 0.55, 2.25);
     this.spot.target.position.set(0, 0.2, 14);
     this.beam = groundPool(beamTexture(), 0xeaf2ff, 13, 24, 14.2, 12);

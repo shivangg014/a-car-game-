@@ -4,9 +4,12 @@ import { prepareCarGlb } from './car/carGltf.js';
 import { crashTextures } from './car/carLights.js';
 import { CarModel } from './car/carModel.js';
 import { ChaseCamera } from './chaseCamera.js';
+import { Effects } from './effects.js';
 import { createEnvironment } from './environment.js';
 import { IndoorShading } from './indoorShading.js';
 import { Grass } from './grass.js';
+import { noiseMap } from './groundShading.js';
+import { createMudMeshes } from './mudMesh.js';
 import { Particles } from './particles.js';
 import { RaceMarkers } from './raceMarkers.js';
 import { createRoadside } from './roadside.js';
@@ -17,6 +20,7 @@ import { TruckModel } from './truckModel.js';
 import { Forest } from './trees.js';
 import { createTrackMesh } from './trackMesh.js';
 import { createTunnelMeshes } from './tunnelMesh.js';
+import { TyreTracks } from './tyreTracks.js';
 import { createWorldMaterials } from './worldMaterials.js';
 
 // The parts of a car's state that its model may see
@@ -87,6 +91,10 @@ export class View {
     this.cameras = simulation.cars.map(() => new ChaseCamera(config.camera, config.car.topSpeed, this.groundAt, (pose, position) => simulation.tunnels.keepCameraClear(pose, position)));
 
     this.particles = new Particles(this.scene, config.damage, this.groundAt);
+    this.effects = new Effects(this.scene, noiseMap(), config.effects, this.groundAt);
+    createMudMeshes(this.scene, simulation.track, simulation.mud, images);
+    this.tracks = new TyreTracks(this.scene, this.groundAt, config.mud.trackSeconds);
+    this.dirt = simulation.cars.map(() => ({ amount: 0, wet: false })); // mud on each car
 
     // Each player's speed lines are on a layer only that player's camera can see.
     this.speedLines = this.cameras.map(({ camera }, i) => {
@@ -97,6 +105,7 @@ export class View {
     });
 
     this.time.set(config.race.timeOfDay);
+    this.#lightEffects();
     window.addEventListener('resize', () => this.resize());
     this.setQuality(quality);
   }
@@ -115,6 +124,12 @@ export class View {
     if (this.time.name === name) return;
     this.time.set(name);
     this.roadside.set(this.time.look.lampsNeeded);
+    this.#lightEffects();
+  }
+
+  #lightEffects() {
+    this.effects.setLight(this.time.look);
+    this.tracks.mesh.material.uniforms.light.value.copy(this.effects.light.value);
   }
 
   setQuality(name) {
@@ -123,7 +138,7 @@ export class View {
     shadow.mapSize.setScalar(this.quality.shadowMapSize);
     shadow.map?.dispose();
     shadow.map = null;
-    this.particles.amount = this.quality.particles;
+    this.particles.amount = this.effects.amount = this.quality.particles;
     this.forest.setQuality(this.quality);
     this.grass.setQuality(this.quality);
     this.resize();
@@ -153,6 +168,9 @@ export class View {
   repairCars() {
     this.models.forEach((m) => m.damage.reset());
     this.particles.clear();
+    this.effects.clear();
+    this.tracks.clear();
+    this.dirt.forEach((d, i) => { d.amount = 0; this.models[i].setDirt(0); });
   }
 
   // Show crashes reported by the simulation. Returns [{ car, severity }] for those that
@@ -171,6 +189,27 @@ export class View {
       this.cameras[i].addShake(damage.cameraShake * severity);
       return [{ car: i, severity }];
     });
+  }
+
+  // Spray, tyre tracks and splatter for one car
+  #updateMud(i, car, dt) {
+    const { config: { mud }, dirt, simulation } = this;
+    const d = dirt[i];
+    const speed = Math.hypot(car.vx, car.vz);
+    const travelled = speed * dt;
+    d.amount = Math.min(1, Math.max(0, d.amount - dt / mud.splatterSeconds) + (car.mud * travelled) / mud.splatterMetres);
+    this.models[i].setDirt(d.amount);
+    if (!dt || (car.mud <= 0 && car.muddyTyres <= 0)) { d.wet = false; return; }
+    const [sin, cos] = [Math.sin(car.heading), Math.cos(car.heading)];
+    simulation.mud.wheels.forEach(([right, ahead], w) => {
+      const [x, z] = [car.x + sin * ahead - cos * right, car.z + cos * ahead + sin * right];
+      const depth = car.wheelMud[w];
+      this.tracks.roll(`${i}/${w}`, x, z, Math.max(depth * 0.8, car.muddyTyres * 0.75));
+      if (depth > 0.05 && speed > 2) this.effects.mud({ x, y: car.y, z }, { x: car.vx, z: car.vz }, depth, depth * travelled * mud.sprayPerMetre);
+    });
+    const wet = car.mud > 0.12;
+    if (wet && !d.wet && speed > 8) this.effects.splash({ x: car.x + sin * 1.5, y: car.y, z: car.z + cos * 1.5 }, { x: car.vx, z: car.vz }, Math.min(1, speed / 40));
+    d.wet = wet;
   }
 
   #updateTrucks(alpha, dt) {
@@ -248,6 +287,9 @@ export class View {
       return pose;
     });
     this.#updateTrucks(alpha, dt);
+    this.tracks.update(dt);
+    this.simulation.cars.forEach((car, i) => this.#updateMud(i, car, dt));
+    this.effects.update(dt);
     this.particles.update(dt);
     this.indoors.update(dt);
     this.tunnelMeshes.update();

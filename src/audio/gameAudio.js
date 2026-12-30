@@ -84,7 +84,7 @@ export class GameAudio {
       });
       return {
         out, send, engine, tone, layers, gearbox: new Gearbox(config.gearbox),
-        nitro: loop('nitro_loop'), screech: loop('tyre_screech'), grass: loop('grass'), wind: loop('wind'),
+        nitro: loop('nitro_loop'), screech: loop('tyre_screech'), grass: loop('grass'), mud: loop('mud'), wind: loop('wind'), wet: false,
         burning: false, lastCrash: { at: -1, speed: 0 },
       };
     });
@@ -237,11 +237,16 @@ export class GameAudio {
     const onGrass = !track.isOnRoad(car.x, car.z);
     const locked = car.braking && !finished && control.brake > 0.85 ? clamp01((speed - 9) / 25) * 0.4 : 0;
     const slide = clamp01((sideways - config.screechFrom) / (config.screechFull - config.screechFrom));
-    const screech = onGrass ? 0 : Math.max(slide, speed > 6 ? locked : 0);
+    const screech = onGrass || car.mud > 0.4 ? 0 : Math.max(slide, speed > 6 ? locked : 0);
     this.#set(player.screech.gain.gain, volumes.screech * screech, 0.05);
     this.#set(player.screech.source.playbackRate, 0.85 + 0.25 * clamp01(speed / top) + 0.1 * slide);
     this.#set(player.grass.gain.gain, onGrass ? volumes.grass * clamp01(speed / 18) : 0, 0.06);
     this.#set(player.grass.source.playbackRate, 0.7 + 0.5 * clamp01(speed / 40));
+    const wet = car.mud > 0.12;
+    if (wet && !player.wet && speed > 8) this.#play('splash', player.out, volumes.splash * clamp01(speed / 45));
+    player.wet = wet;
+    this.#set(player.mud.gain.gain, volumes.mud * car.mud * clamp01(speed / 10), 0.05);
+    this.#set(player.mud.source.playbackRate, 0.75 + 0.5 * clamp01(speed / 40));
     this.#set(player.wind.gain.gain, volumes.wind * (speed / top) ** 2, 0.1);
     this.#set(player.wind.source.playbackRate, 0.75 + 0.45 * (speed / top), 0.1);
 

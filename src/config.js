@@ -133,6 +133,37 @@ export const CONFIG = {
     maxSlope: 0.08, // steepest road allowed (checked by the tests)
   },
 
+  mud: {
+    // at: middle of the section as a place on the lap (0-1). dry: side of the road with the
+    // drier strip (-1 left, 1 right).
+    sections: [
+      { at: 0.4482, dry: -1 }, // after the first tunnel, almost straight
+      { at: 0.7682, dry: 1 }, // leaving a medium right-hand bend
+    ],
+    length: 40,
+    dryWidth: 3.2, // the drier strip: just wide enough for one car
+    softEdge: 3, // the mud gets deeper over this distance
+    // Everything below is for a car with all four wheels in deep mud; fewer wheels, less effect.
+    topSpeed: 0.5, // share of normal top speed
+    deceleration: 21, // slowing when faster than that
+    acceleration: 0.6, // share of normal acceleration
+    grip: 0.45, // share of normal grip
+    cornering: 0.6, // share of normal cornering force
+    nitroPush: 0.5, // share of the nitro's push
+    nitroDrain: 1.7, // the tank empties this many times faster
+    tyreSeconds: 2, // tyres stay muddy this long afterwards...
+    tyreGrip: 0.8, // ...with this share of normal grip at first
+    truckSpeed: 0.7, // share of a truck's normal speed
+    signDistance: 80, // warning sign this far before each section
+    // Looks and feel
+    sprayPerMetre: 2.6, // mud clods thrown up by each wheel
+    trackSeconds: 16, // tyre tracks fade over this time
+    splatterMetres: 50, // driving this far in deep mud covers a car completely
+    splatterSeconds: 55, // and it wears off over this time
+    rumbleStrong: 0.12, // light controller vibration (0-1)
+    rumbleWeak: 0.3,
+  },
+
   trucks: {
     count: 5, // 0 to 6
     speed: 0.37, // share of the cars' top speed
@@ -232,8 +263,8 @@ export const CONFIG = {
       roadBeam: 0.2, // light on the road ahead by day
       roadBeamDark: 0.2, // and in the dark, on top of the spotlight
       beamReachDark: 2.1, // how many times further the beam reaches in the dark
-      spotIntensity: 90, // light on cars and scenery ahead by day
-      spotIntensityDark: 1300, // and in the dark
+      spotIntensity: 12, // light on cars and scenery ahead by day
+      spotIntensityDark: 165, // and in the dark
       tailGlow: 0.35, // tail lights when not braking
       brakeGlow: 1.9, // tail lights when braking (much higher turns orange)
       brakeHalo: 0.75, // red glow around them
@@ -346,7 +377,7 @@ export const CONFIG = {
     startVolume: 0.75,
     volumes: { // loudness of each kind of sound
       engine: 0.34, gearShift: 0.16, nitro: 0.5, nitroStart: 0.7, nitroEnd: 0.4,
-      crash: 1.1, screech: 0.3, grass: 0.55, wind: 0.32, truckEngine: 0.75, horn: 0.6,
+      crash: 1.1, screech: 0.3, grass: 0.55, wind: 0.32, truckEngine: 0.75, horn: 0.6, mud: 0.7, splash: 0.6,
       countdown: 0.4, checkpoint: 0.35, lap: 0.4, finish: 0.55, missed: 0.4,
     },
     pan: 0.4, // player 1 this far left, player 2 this far right (1 = fully)
@@ -368,6 +399,8 @@ export const CONFIG = {
   },
 
   effects: {
+    softParticles: 3000, // most mud, smoke and dust puffs alive at once
+    glowParticles: 1500, // most flames and embers
     bloomThreshold: 2.2, // only things brighter than this glow (sunlit white is about 1.2)
     brightnessLimit: 5, // caps sun glints so they sparkle rather than flare
     bloomStrength: 0.22,

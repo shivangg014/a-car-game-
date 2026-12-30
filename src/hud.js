@@ -36,7 +36,7 @@ export class Hud {
     this.reset();
     this.minimap = new Minimap(
       document.getElementById('minimap'), simulation.track,
-      config.carModel.playerColors, config.display.minimapSize,
+      config.carModel.playerColors, config.display.minimapSize, simulation.mud.sections,
     );
   }
 

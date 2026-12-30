@@ -2,6 +2,7 @@
 // so tests can run whole races in Node.
 import { CONFIG } from './config.js';
 import { CarPhysics, NEUTRAL_CONTROLS, collideCars } from './carPhysics.js';
+import { Mud } from './mud.js';
 import { Obstacles } from './obstacles.js';
 import { Race } from './race.js';
 import { Scenery } from './scenery.js';
@@ -16,11 +17,12 @@ export class Simulation {
     this.obstacles = new Obstacles(this.track);
     this.tunnels = new Tunnels(this.track, config.tunnels);
     this.tunnels.addObstacles(this.obstacles);
-    this.scenery = new Scenery(this.track, this.tunnels, config.scenery, this.#raceMarkers());
+    this.mud = new Mud(this.track, config.mud, config.carModel);
+    this.scenery = new Scenery(this.track, this.tunnels, config.scenery, this.#raceMarkers(), this.mud);
     this.scenery.addObstacles(this.obstacles);
     this.cars = [new CarPhysics(config.car), new CarPhysics(config.car)];
     this.race = new Race(this.track, this.cars.length, config.race);
-    this.trucks = new Trucks(this.track, config.trucks, config.car);
+    this.trucks = new Trucks(this.track, config.trucks, config.car, this.mud);
     this.impacts = [];
     this.restart();
   }
@@ -49,7 +51,7 @@ export class Simulation {
     cars.forEach((car, i) => {
       car.savePrevious();
       const slope = track.slopeAt(car.x, car.z, car.heading);
-      car.step(this.#controlsFor(i, controls[i]), !track.isOnRoad(car.x, car.z), dt, slope);
+      car.step(this.#controlsFor(i, controls[i]), !track.isOnRoad(car.x, car.z), dt, slope, this.mud.underWheels(car));
     });
     if (race.phase !== 'countdown') this.trucks.step(cars, dt);
     // Finished cars are ghosts, so they can't block whoever is still racing.

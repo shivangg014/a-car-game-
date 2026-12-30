@@ -165,7 +165,35 @@ export const SOUNDS = {
     },
   },
 
+  mud: { // squelching: lots of small wet pops over a soft slap of tyres
+    loop: true,
+    make: (rate) => {
+      const n = noiseLoop(rate, 2);
+      const out = new Float32Array(n.length);
+      const slosh = low(n, rate, 420, true);
+      const wet = band(n, rate, 900, 0.7, true);
+      for (let k = 0; k < 95; k++) {
+        const at = Math.floor(random() * out.length);
+        const f = 130 + random() * 420;
+        const g = 0.25 + random() * 0.6;
+        const long = rate * (0.03 + random() * 0.05);
+        let phase = 0;
+        for (let i = 0; i < long * 3; i++) { // each pop rises in pitch, like a bubble
+          phase += (TAU * f * (1 + (1.4 * i) / (long * 3))) / rate;
+          out[(at + i) % out.length] += g * Math.sin(phase) * Math.min(1, i / (rate * 0.002)) * Math.exp(-i / long) * (1 - i / (long * 3));
+        }
+      }
+      return normalise(out.map((v, i) => v * 0.8 + slosh[i] * 2.4 + wet[i] * 0.9), 0.85);
+    },
+  },
+
   // Once
+  splash: {
+    make: (rate) => {
+      const n = buffer(rate, 1.1, (t) => noise() * Math.min(1, t / 0.012) * (Math.exp(-t / 0.1) + 0.45 * Math.exp(-t / 0.32)));
+      return crash(rate, 1.1, [band(n, rate, 1500, 0.5), 1.5], [low(n, rate, 420), 1.9], [thump(rate, 0.25, 120, 50, 0.06), 0.7]);
+    },
+  },
   nitro_start: {
     make: (rate) => crash(rate, 0.9, [thump(rate, 0.5, 190, 46, 0.12), 1.1], [burst(rate, 0.6, 700, 0.5, 0.13), 2.2], [burst(rate, 0.9, 3400, 0.6, 0.22), 1.1]),
   },
