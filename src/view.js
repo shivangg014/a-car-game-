@@ -5,14 +5,22 @@ import { crashTextures } from './car/carLights.js';
 import { CarModel } from './car/carModel.js';
 import { ChaseCamera } from './chaseCamera.js';
 import { createEnvironment } from './environment.js';
+import { IndoorShading } from './indoorShading.js';
 import { Particles } from './particles.js';
 import { RenderPipeline } from './renderPipeline.js';
 import { SpeedLines } from './speedLines.js';
 import { createTrackMesh } from './trackMesh.js';
+import { createTunnelMeshes } from './tunnelMesh.js';
+import { createWorldMaterials } from './worldMaterials.js';
+
+// The parts of a car's state that its model may see
+const lightState = ({ forwardSpeed, steerAngle, braking, reversing, nitro }) => ({
+  forwardSpeed, steerAngle, braking, reversing, nitro,
+});
 
 export class View {
-  // carGlb: optional scene from loadCarGlb()
-  constructor(canvas, simulation, config, quality, carGlb = null) {
+  // images: from loadImages(). carGlb: optional scene from loadCarGlb()
+  constructor(canvas, simulation, config, quality, images, carGlb = null) {
     this.simulation = simulation;
     this.config = config;
     this.renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance' });
@@ -23,14 +31,20 @@ export class View {
     this.groundAt = (x, z) => simulation.track.groundAt(x, z);
     this.scene = new THREE.Scene();
     this.sun = createEnvironment(this.scene, this.renderer, simulation.track, config.environment).sun;
-    this.scene.add(createTrackMesh(simulation.track));
+    this.indoors = new IndoorShading(simulation.tunnels);
+    const materials = createWorldMaterials(images, this.indoors);
+    this.scene.add(createTrackMesh(simulation.track, materials));
+    this.tunnelMeshes = createTunnelMeshes(this.scene, simulation.tunnels, this.indoors, materials);
 
     this.models = simulation.cars.map((_, i) => new CarModel(i, {
       config: config.carModel,
       glb: carGlb && prepareCarGlb(carGlb, config.carModel.playerColors[i], config.carModel),
     }));
-    this.models.forEach((m) => this.scene.add(m.group));
-    this.cameras = simulation.cars.map(() => new ChaseCamera(config.camera, config.car.topSpeed, this.groundAt));
+    this.carIndoors = this.models.map((m) => {
+      this.scene.add(m.group);
+      return this.#shadeIndoors(m.group);
+    });
+    this.cameras = simulation.cars.map(() => new ChaseCamera(config.camera, config.car.topSpeed, this.groundAt, (pose, position) => simulation.tunnels.keepCameraClear(pose, position)));
 
     this.particles = new Particles(this.scene, config.damage, this.groundAt);
 
@@ -44,6 +58,15 @@ export class View {
 
     window.addEventListener('resize', () => this.resize());
     this.setQuality(quality);
+  }
+
+  // Let tunnels darken everything in a group that moves about.
+  #shadeIndoors(group) {
+    const indoor = this.indoors.createIndoor();
+    const materials = new Set();
+    group.traverse((o) => { if (o.material?.isMeshStandardMaterial) materials.add(o.material); });
+    materials.forEach((m) => this.indoors.shadeObject(m, indoor));
+    return indoor;
   }
 
   setQuality(name) {
@@ -127,9 +150,10 @@ export class View {
       model.group.rotation.set(
         -Math.atan(pose.slope), pose.heading, Math.atan(track.slopeAt(pose.x, pose.z, pose.heading + Math.PI / 2)), 'YXZ',
       );
+      this.indoors.updateObject(this.carIndoors[i], pose.x, pose.z);
+      model.update({ ...lightState(car), darkness: this.carIndoors[i].darkness }, dt);
       model.group.updateMatrixWorld();
       model.lights.drape(this.groundAt);
-      model.update(car, dt);
       const { nitro } = this.config;
       const boost = car.nitro.level;
       this.cameras[i].update(pose, car, aspect, dt, { fov: nitro.cameraFov * boost, shake: nitro.cameraShake * boost });
@@ -137,10 +161,24 @@ export class View {
       return pose;
     });
     this.particles.update(dt);
+    this.indoors.update(dt);
+    this.tunnelMeshes.update();
     this.pipeline.render((i) => {
       this.#aimShadows(this.poses[i]);
+      this.#setHaze(this.carIndoors[i].darkness);
       this.renderer.render(this.scene, this.cameras[i].camera);
     });
+  }
+
+  // Fog is set for each view, so only the player inside a tunnel sees its haze.
+  #setHaze(darkness) {
+    const { fogNear, fogFar, skyHorizon } = this.config.environment;
+    const { hazeNear, hazeFar, hazeColor } = this.config.tunnels;
+    const { fog } = this.scene;
+    const mix = (a, b) => a + (b - a) * darkness;
+    fog.color.set(skyHorizon).lerp(new THREE.Color(hazeColor), darkness);
+    fog.near = mix(fogNear, hazeNear);
+    fog.far = mix(fogFar, hazeFar);
   }
 
   // Shadows only cover the area around one player at a time, which keeps them sharp.

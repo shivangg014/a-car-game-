@@ -1,11 +1,11 @@
 // What the track looks like, built from the Track data. Everything follows the hills.
 import * as THREE from 'three';
 import { stripPieces } from './stripGeometry.js';
-import { checkerTexture, speckledTexture } from './textures.js';
+import { checkerTexture } from './textures.js';
 
 const SKIRT = 2.5; // the shoulder's outer edge slopes down into the ground over this width
 
-export function createTrackMesh(track) {
+export function createTrackMesh(track, materials) {
   const { edgeLineWidth: line, centreDash: dash, shoulder } = track.config;
   const half = track.halfWidth;
   const group = new THREE.Group();
@@ -17,9 +17,7 @@ export function createTrackMesh(track) {
     }
   };
 
-  const asphalt = speckledTexture('#4a4d52', ['#42454a', '#53565c', '#4e5156'], { count: 90000, size: 1024 });
-  asphalt.repeat.setScalar(1 / 6);
-  add(stripPieces(track, () => [-half, -half / 2, 0, half / 2, half].map((x) => [x, 0])), new THREE.MeshLambertMaterial({ map: asphalt }));
+  add(stripPieces(track, () => [-half, -half / 2, 0, half / 2, half].map((x) => [x, 0])), materials.road);
 
   const verge = new THREE.MeshLambertMaterial({ color: 0x5d9b45 });
   const outer = half + shoulder;
@@ -28,10 +26,11 @@ export function createTrackMesh(track) {
 
   const paint = (left, right, options) => add(
     stripPieces(track, () => [[left, 0.01], [right, 0.01]], options),
-    new THREE.MeshLambertMaterial({ color: 0xf2f2f2, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
+    materials.marking,
   );
   paint(-half + 0.3, -half + 0.3 + line);
   paint(half - 0.3 - line, half - 0.3);
+  // All centre dashes in one mesh per stretch would be cheaper still; stage 4 paints them.
   for (let s = dash; s < track.length - dash; s += dash * 2) paint(-0.08, 0.08, { from: s, to: s + dash });
 
   const start = stripPieces(track, () => [[-half, 0.012], [half, 0.012]], { from: -1.5, to: 1.5 })[0];

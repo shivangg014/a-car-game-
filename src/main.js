@@ -2,6 +2,7 @@
 import { loadCarGlb } from './car/carGltf.js';
 import { CONFIG } from './config.js';
 import { Hud } from './hud.js';
+import { loadImages } from './images.js';
 import { Input } from './input.js';
 import { Dialog, QualityPicker, StartScreen, resultsTable } from './screens.js';
 import { Simulation } from './simulation.js';
@@ -14,11 +15,11 @@ const QUALITY_KEY = 'racer-quality';
 const loadQuality = () => (localStorage.getItem(QUALITY_KEY) === 'low' ? 'low' : 'high');
 
 class Game {
-  constructor(carGlb) {
+  constructor(images, carGlb) {
     this.input = new Input();
     this.simulation = new Simulation();
     const quality = loadQuality();
-    this.view = new View(document.getElementById('view'), this.simulation, CONFIG, quality, carGlb);
+    this.view = new View(document.getElementById('view'), this.simulation, CONFIG, quality, images, carGlb);
     this.hud = new Hud(this.simulation, CONFIG);
     this.dialog = new Dialog();
     this.startScreen = new StartScreen(this.input, (devices) => {
@@ -168,7 +169,7 @@ class Game {
   }
 }
 
-const game = new Game(await loadCarGlb(CONFIG.carModel.glb.url));
+const game = new Game(...await Promise.all([loadImages(), loadCarGlb(CONFIG.carModel.glb.url)]));
 if (import.meta.env.DEV) window.game = game; // for poking at from the console
 
 function loop(now) {

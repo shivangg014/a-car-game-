@@ -207,6 +207,69 @@ test('nitro: faster, about 3 seconds, locks when empty, refills, eases back', ()
   assert.equal(car.nitro.fuel, 1);
 });
 
+test('nothing solid can be driven through, from any side, at full nitro speed', () => {
+  const sim = new Simulation();
+  const { track, tunnels, obstacles } = sim;
+  const { wall } = tunnels;
+  const top = CONFIG.car.topSpeed * (1 + CONFIG.nitro.topSpeedBoost) * 1.1;
+  const car = new CarPhysics();
+  let widest = 0; // furthest from the centre line while in the tunnel
+  const launch = (from, heading) => {
+    car.placeAt({ ...from, heading });
+    car.vx = Math.sin(heading) * top;
+    car.vz = Math.cos(heading) * top;
+    let hit = 0;
+    widest = 0;
+    for (let t = 0; t < 1.2; t += DT) {
+      car.step({ ...GAS, nitro: true }, false, DT);
+      hit = Math.max(hit, obstacles.collide(car)?.speed ?? 0);
+      const near = track.nearest(car.x, car.z);
+      if (tunnels.depthAt(near.s) > 0) widest = Math.max(widest, Math.abs(near.lateral));
+    }
+    return hit;
+  };
+  for (const { from, to } of tunnels.list) {
+    for (let s = from + 25; s < to - 25; s += 9) {
+      for (const degrees of [8, 30, 60, 90, 120]) {
+        for (const side of [-1, 1]) {
+          const p = track.pointAt(s, 0);
+          const hit = launch(p, p.heading - (side * degrees * Math.PI) / 180);
+          assert.ok(hit > 5 || degrees < 30, 'hits the wall'); // a shallow line may just follow the bend
+          assert.ok(widest < wall, 'stays inside');
+        }
+      }
+      // From the grass, straight at the bank
+      const q = track.pointAt(s, wall + CONFIG.tunnels.bankWidth + 12);
+      assert.ok(launch(q, q.heading + Math.PI / 2) > 40);
+      assert.ok(track.nearest(car.x, car.z).lateral > wall + CONFIG.tunnels.bankWidth);
+    }
+    // Head-on into the concrete beside the entrance
+    const front = track.pointAt(from - 25, wall + 5);
+    launch(front, front.heading);
+    assert.ok(track.delta(from, track.nearest(car.x, car.z).s) < 0);
+  }
+});
+
+test('tunnels: dark inside only, and the camera is kept off walls and ceiling', () => {
+  const { track, tunnels } = new Simulation();
+  assert.equal(tunnels.list.length, 2);
+  const at = (s, l) => { const p = track.pointAt(s, l); return tunnels.darknessAt(p.x, p.z); };
+  for (const t of tunnels.list) {
+    assert.equal(at(t.middle, 0), 1);
+    assert.equal(at(t.from - 5, 0), 0);
+    assert.equal(at(t.middle, 30), 0);
+    for (let s = t.from; s < t.to; s += 3) {
+      for (const lateral of [-14, -9, 0, 9, 14]) {
+        const camera = { ...track.pointAt(s, lateral), y: track.heightAtDistance(s) + 12 };
+        tunnels.keepCameraClear(track.pointAt(s + 9, 4), camera);
+        const near = track.nearest(camera.x, camera.z);
+        assert.ok(Math.abs(near.lateral) < tunnels.wall - 0.6);
+        assert.ok(camera.y < track.heightAtDistance(near.s) + tunnels.ceilingAt(near.lateral) - 0.4);
+      }
+    }
+  }
+});
+
 test('nitro tanks are separate and refill on restart', () => {
   const sim = new Simulation();
   skipCountdown(sim);

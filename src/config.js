@@ -53,7 +53,8 @@ export const CONFIG = {
     collisionRadius: 1.05, // radius of each circle
     collisionOffset: 1.15, // distance of the outer circles from the car centre
     bumpRestitution: 0.4, // car-to-car bounciness (0-1)
-    wallRestitution: 0.3, // map edge bounciness (0-1)
+    wallRestitution: 0.3, // bounciness of walls, barriers and trees (0-1)
+    wallFriction: 0.25, // speed lost scraping along them (0-1)
   },
 
   nitro: {
@@ -125,6 +126,28 @@ export const CONFIG = {
     maxSlope: 0.08, // steepest road allowed (checked by the tests)
   },
 
+  tunnels: {
+    // from and to are places on the lap (0-1)
+    places: [
+      { from: 0.366, to: 0.42 }, // back straight
+      { from: 0.545, to: 0.597 }, // on a gentle bend
+    ],
+    ledge: 0.9, // gap between the road edge and the wall
+    wallHeight: 4.4, // where the walls start to curve over
+    ceiling: 6.6, // height of the middle of the ceiling
+    bankWidth: 17, // earth bank outside the walls
+    bankHeight: 9.5,
+    lampSpacing: 22, // metres between lamps
+    lampBrightness: 0.8, // light from each lamp on the walls and road
+    flickeringLamps: 0.25, // share of lamps that flicker (0-1)
+    ambient: 0.055, // light that is left everywhere inside (0 = pitch black)
+    fadeOutside: 2, // daylight starts to fade this far before the entrance
+    fadeInside: 32, // and is gone this far in
+    hazeColor: 0x1c1914,
+    hazeNear: 12, // inside, haze begins at this distance
+    hazeFar: 150, // and hides everything here: lower = shorter view
+  },
+
   // Ground away from the road
   terrain: {
     cell: 4, // metres between height points
@@ -177,8 +200,11 @@ export const CONFIG = {
     contactShadow: 0.75, // darkness of the soft shadow under the car
     lights: {
       headlightGlow: 6, // brightness of the lamps themselves
-      roadBeam: 0.5, // light on the road ahead
-      spotIntensity: 90, // light on cars and scenery ahead
+      roadBeam: 0.2, // light on the road ahead by day
+      roadBeamDark: 0.2, // and in the dark, on top of the spotlight
+      beamReachDark: 2.1, // how many times further the beam reaches in the dark
+      spotIntensity: 90, // light on cars and scenery ahead by day
+      spotIntensityDark: 1300, // and in the dark
       tailGlow: 0.35, // tail lights when not braking
       brakeGlow: 1.9, // tail lights when braking (much higher turns orange)
       brakeHalo: 0.75, // red glow around them

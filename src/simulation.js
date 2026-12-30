@@ -2,13 +2,18 @@
 // so tests can run whole races in Node.
 import { CONFIG } from './config.js';
 import { CarPhysics, NEUTRAL_CONTROLS, collideCars } from './carPhysics.js';
+import { Obstacles } from './obstacles.js';
 import { Race } from './race.js';
 import { Track } from './track.js';
+import { Tunnels } from './tunnels.js';
 
 export class Simulation {
   constructor(config = CONFIG) {
     this.config = config;
     this.track = new Track(config.track, config.terrain);
+    this.obstacles = new Obstacles(this.track);
+    this.tunnels = new Tunnels(this.track, config.tunnels);
+    this.tunnels.addObstacles(this.obstacles);
     this.cars = [new CarPhysics(config.car), new CarPhysics(config.car)];
     this.race = new Race(this.track, this.cars.length, config.race);
     this.impacts = [];
@@ -41,19 +46,21 @@ export class Simulation {
     if (!race.isFinished(0) && !race.isFinished(1)) {
       const hit = collideCars(cars[0], cars[1]);
       if (hit) {
-        this.#reportImpact(0, hit);
-        this.#reportImpact(1, { ...hit, nx: -hit.nx, nz: -hit.nz });
+        this.#reportImpact(0, { kind: 'car', ...hit });
+        this.#reportImpact(1, { kind: 'car', ...hit, nx: -hit.nx, nz: -hit.nz });
       }
     }
     cars.forEach((car, i) => {
-      const hit = car.keepInside(track.bounds);
+      const fence = car.keepInside(track.bounds);
+      if (fence) this.#reportImpact(i, { kind: 'barrier', ...fence });
+      const hit = this.obstacles.collide(car);
       if (hit) this.#reportImpact(i, hit);
     });
     for (const car of cars) car.y = track.groundAt(car.x, car.z);
     race.step(cars, dt);
   }
 
-  // Crashes since the last call, for effects: { car, x, z, nx, nz, speed }, with n
+  // Crashes since the last call, for effects: { car, kind, x, z, nx, nz, speed }, with n
   // pointing from the car at what it hit.
   takeImpacts() {
     const list = this.impacts;

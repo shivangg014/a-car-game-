@@ -138,6 +138,24 @@ export class CarPhysics {
     return hit;
   }
 
+  // Move out of something solid and bounce off it. n points from the car at the obstacle.
+  // Returns how fast the car was moving into it.
+  pushOut({ nx, nz, depth }) {
+    const { wallRestitution, wallFriction } = this.config;
+    this.x -= nx * depth;
+    this.z -= nz * depth;
+    const speed = this.vx * nx + this.vz * nz;
+    if (speed <= 0) return 0;
+    this.vx -= nx * speed * (1 + wallRestitution);
+    this.vz -= nz * speed * (1 + wallRestitution);
+    // Rubbing along the surface costs speed in proportion to how hard the car was pressed.
+    const along = this.vx * -nz + this.vz * nx;
+    const lost = Math.sign(along) * Math.min(Math.abs(along), speed * wallFriction);
+    this.vx -= -nz * lost;
+    this.vz -= nx * lost;
+    return speed;
+  }
+
   // Centres of the collision circles: front, middle and rear.
   collisionCircles() {
     const o = this.config.collisionOffset;

@@ -5,8 +5,10 @@ const damp = (rate, dt) => 1 - Math.exp(-rate * dt);
 
 export class ChaseCamera {
   // groundAt(x, z): height of the ground
-  constructor(config, topSpeed, groundAt = () => 0) {
+  // keepClear(pose, position): moves the camera position out of walls and ceilings
+  constructor(config, topSpeed, groundAt = () => 0, keepClear = () => {}) {
     this.groundAt = groundAt;
+    this.keepClear = keepClear;
     this.slope = 0; // smoothed steepness of the road under the car
     this.config = config;
     this.topSpeed = topSpeed;
@@ -51,6 +53,7 @@ export class ChaseCamera {
     const z = pose.z - cos * distance + sin * across;
     const y = pose.y + c.height - this.slope * distance;
     this.camera.position.set(x, Math.max(y, this.groundAt(x, z) + c.minGroundClearance) + up, z);
+    this.keepClear(pose, this.camera.position);
     this.camera.lookAt(
       pose.x + sin * c.lookAhead, pose.y + c.lookHeight + this.slope * c.lookAhead, pose.z + cos * c.lookAhead,
     );

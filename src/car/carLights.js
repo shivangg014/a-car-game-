@@ -222,7 +222,8 @@ export class CarLights {
     return flicker ? 0.05 : 0.28;
   }
 
-  update({ braking, reversing }, dt) {
+  // darkness: 0 in daylight to 1 where the headlights are the main light
+  update({ braking, reversing, darkness = 0 }, dt) {
     const c = this.config;
     this.time += dt;
     const left = this.#brightness('L');
@@ -238,8 +239,13 @@ export class CarLights {
     if (m.reverse) m.reverse.emissiveIntensity = c.reverseGlow * this.reverse;
 
     const front = (left + right) / 2;
-    this.spot.intensity = c.spotIntensity * front;
-    setPool(this.beam, c.roadBeam * front);
+    this.spot.intensity = (c.spotIntensity + (c.spotIntensityDark - c.spotIntensity) * darkness) * front;
+    this.spot.distance = 40 + 70 * darkness;
+    this.spot.angle = 0.42 + 0.2 * darkness;
+    const reach = 1 + (c.beamReachDark - 1) * darkness;
+    this.beam.scale.set(0.5 + reach / 2, 1, reach);
+    this.beam.position.z = 2.2 + 12 * reach;
+    setPool(this.beam, (c.roadBeam + (c.roadBeamDark - c.roadBeam) * darkness) * front);
     for (const halo of this.halos) setPool(halo, c.brakeHalo * this.brake);
     setPool(this.brakePool, c.brakePool * this.brake);
     setPool(this.reversePool, c.brakePool * this.reverse);
