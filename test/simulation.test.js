@@ -434,6 +434,62 @@ test('trees: none on or right beside the road or in a tunnel, and every trunk is
   });
 });
 
+test('barriers, lamp posts, signs, flags and the start arch are solid at full nitro speed', () => {
+  const { track, scenery, obstacles } = new Simulation();
+  const top = CONFIG.car.topSpeed * (1 + CONFIG.nitro.topSpeedBoost) * 1.1;
+  const car = new CarPhysics();
+  let hits = 0;
+  for (const b of scenery.barriers) {
+    for (let s = b.from + 14; s < b.to - 14; s += 9) {
+      for (const degrees of [25, 50, 90]) {
+        const side = Math.sign(b.lateral);
+        const start = track.pointAt(s, b.lateral - side * 4);
+        car.placeAt({ ...start, heading: start.heading - (side * degrees * Math.PI) / 180 });
+        car.vx = Math.sin(car.heading) * top;
+        car.vz = Math.cos(car.heading) * top;
+        for (let t = 0; t < 0.12; t += DT) {
+          car.step({ ...GAS, nitro: true }, true, DT);
+          if (obstacles.collide(car)) hits++;
+          const near = track.nearest(car.x, car.z);
+          assert.ok(side * near.lateral < side * b.lateral, `through the barrier at ${s.toFixed()} m`);
+        }
+      }
+    }
+  }
+  assert.ok(hits > 100);
+  const posts = [...scenery.lampPosts, ...scenery.markers, ...scenery.signs.flatMap((sign) => sign.posts)];
+  for (const [i, post] of posts.entries()) {
+    const heading = i * 0.9;
+    car.placeAt({ x: post.x - Math.sin(heading) * 4.5, z: post.z - Math.cos(heading) * 4.5, heading });
+    car.vx = Math.sin(heading) * top;
+    car.vz = Math.cos(heading) * top;
+    let hit = false;
+    for (let t = 0; t < 0.2; t += DT) {
+      car.step(GAS, false, DT);
+      hit = Boolean(obstacles.collide(car)) || hit;
+      for (const c of car.collisionCircles()) assert.ok(Math.hypot(c.x - post.x, c.z - post.z) > 0.4, 'post outside the car');
+    }
+    assert.ok(hit);
+  }
+});
+
+test('trucks: a car squeezed against a tunnel wall stays inside the tunnel', () => {
+  const sim = new Simulation();
+  const { track, trucks, tunnels } = sim;
+  skipCountdown(sim);
+  const [truck] = trucks.list;
+  for (const side of [-1, 1]) {
+    truck.place(tunnels.list[0].from + 40, side);
+    truck.speed = 22;
+    sim.cars[0].placeAt(track.pointAt(truck.s - 5, side * 7.2));
+    run(sim, 3, () => {
+      const { lateral } = track.nearest(sim.cars[0].x, sim.cars[0].z);
+      assert.ok(Math.abs(lateral) < tunnels.wall, 'not pushed through the wall');
+      return [{ ...GAS, nitro: true, steer: -side }, IDLE];
+    });
+  }
+});
+
 test('tunnels: dark inside only, and the camera is kept off walls and ceiling', () => {
   const { track, tunnels } = new Simulation();
   assert.equal(tunnels.list.length, 2);

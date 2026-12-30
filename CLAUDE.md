@@ -1,7 +1,9 @@
 # Split-Screen Racer
 
 Two-player split-screen 3D racing game for the browser (Chrome on macOS).
-Three.js + Vite + plain JavaScript modules. No game engine or physics library. Everything is built in code, except an optional car model (see below).
+Three.js + Vite + plain JavaScript modules. No game engine or physics library. Models and sounds are made in code;
+textures and the day and sunset skies are CC0 photos in `public/` (sources in `public/CREDITS.md`).
+A 4 km hilly lap with two tunnels, trucks, solid trees, 8 flagged checkpoints, 3 times of day and 3-5 laps.
 
 ## Run
 
@@ -21,46 +23,57 @@ Three.js + Vite + plain JavaScript modules. No game engine or physics library. E
 | Reset to track | Triangle | R | Backspace |
 | Pause / resume | Options | Esc | Esc |
 
-Enter presses the main button on any screen. Options also starts a new race from the results,
-after a short wait so a held nitro button can't skip them. Graphics quality (Low / High) is on the start screen.
+Menus: D-pad, left stick or arrow keys to move, Cross or Enter to choose. M mutes. Options also starts a new
+race from the results, after a short wait so a held nitro button can't skip them. Time of day, laps, graphics
+quality and volume are on the start screen (volume is on the pause screen too) and are remembered by the browser.
 
 ## Files
 
 Simulation (no rendering or browser code, so it runs in Node):
 
 - `src/config.js`: every tunable number, with comments. Tune here first.
-- `src/simulation.js`: one fixed physics step: cars, collisions, race rules
-- `src/carPhysics.js`: car movement, grip, map edge, car-to-car bumps
+- `src/simulation.js`: one fixed physics step: cars, trucks, collisions, race rules
+- `src/carPhysics.js`: car movement, grip, hills, being pushed out of things, car-to-car bumps
 - `src/nitro.js`: nitro tank: fuel, refill and how strongly it pushes
-- `src/track.js`: track centre line and queries (nearest point, on road, position at distance)
-- `src/race.js`: countdown, checkpoints, laps, positions, reset location, winner
+- `src/track.js`: centre line, heights and queries (nearest point, on road, slope, position at distance)
+- `src/terrain.js`: height of the land around the road
+- `src/tunnels.js`: tunnel walls, how dark a place is, keeping the camera inside
+- `src/scenery.js`: where trees, bushes, barriers, signs and lamp posts stand
+- `src/obstacles.js`: everything solid that stands still
+- `src/trucks.js`: truck types, driving, lane changes, horn, collisions, safe reset places
+- `src/race.js`: countdown, checkpoints, split times, laps, positions, reset location, winner, race events
+- `src/random.js`: repeatable random numbers
 
 Presentation (reads the simulation, never changes it):
 
-- `src/view.js`: scene, cars, cameras, crash effects, interpolation between physics steps
+- `src/view.js`: scene, cars, trucks, cameras, crash effects, interpolation between physics steps
 - `src/renderPipeline.js`: HDR rendering of both views, bloom, ACES tone mapping
-- `src/car/carModel.js`: assembles one car and animates it
-- `src/car/carBody.js`: bodywork, glass, trim, interior. The curves in `SHAPE` set the car's shape
-- `src/car/carWheels.js`, `carSpoiler.js`, `carLights.js`, `carNitro.js`: wheels and brakes, rear wing, lamps and light on the road, bottle and flames
-- `src/car/carMaterials.js`: paint, glass, carbon and so on; one set per car
-- `src/car/carDamage.js`: dents, scratches, cracked headlight, loose bumper
-- `src/car/carGltf.js`: loads `car.glb` if there is one
-- `src/car/geometryTools.js`: curves, merging, and projecting details onto the bodywork
-- `src/particles.js`: pooled sparks and debris
-- `src/speedLines.js`: nitro streaks, one per player's view
-- `src/sky.js`: sky, clouds and the reflections taken from them
+- `src/timeOfDay.js`: switches sky, sun, fog, shadows, reflections and lamps together; `src/sky.js`: the skies
+- `src/indoorShading.js`: tunnel darkness and lamp light in the shaders; `src/tunnelMesh.js`: tunnels
+- `src/trackMesh.js`, `src/groundMesh.js`, `src/groundShading.js`: road, kerbs, land; `src/stripGeometry.js`: strips along the track
+- `src/grass.js`: 3D grass around each camera; `src/trees.js`, `src/treeGeometry.js`: trees in three levels of detail
+- `src/roadside.js`: barriers, signs, street lamps; `src/environment.js`: the rest of the scenery
+- `src/raceMarkers.js`: checkpoint flags, their glow for one player, start arch
+- `src/truckModel.js`: lorries, their lamps, and fading one that hides a player's car
+- `src/worldMaterials.js`, `src/images.js`, `src/textures.js`: materials, loading photos, textures drawn in code
+- `src/car/`: `carModel.js` assembles a car from `carBody.js` (shape curves in `SHAPE`), `carWheels.js`, `carSpoiler.js`,
+  `carLights.js`, `carNitro.js`, `carMaterials.js`; `carDamage.js` dents it; `carGltf.js` loads `car.glb`; `geometryTools.js` helps
+- `src/particles.js`, `src/speedLines.js`: sparks and debris, nitro streaks
 - `src/chaseCamera.js`: follow camera
-- `src/trackMesh.js`: road, lines, start banner
-- `src/environment.js`: sun, shadows, grass, trees, fence
-- `src/textures.js`: textures drawn in code
 - `src/hud.js`, `src/minimap.js`: on-screen race information
-- `src/screens.js`: start screen, pause and results dialog
+- `src/screens.js`: sound gate, start screen, pause and results dialog, moving through menus
+
+Sound:
+
+- `src/audio/gameAudio.js`: mixes and plays everything; one channel per player
+- `src/audio/synth.js`: every sound as numbers; `src/audio/library.js`: uses a recording from `public/sounds` if there is one
+- `src/audio/gearbox.js`: pretend gears for the engine sound
 
 Glue:
 
-- `src/main.js`: main loop and game states (menu, racing, paused, results)
-- `src/input.js`: gamepads and keyboard, turned into one control object per player
-- `test/`: simulation tests, the autopilot they use, and `closeup.js` (console helpers for inspecting cars)
+- `src/main.js`: main loop and game states (gate, menu, racing, paused, results)
+- `src/input.js`: gamepads and keyboard, turned into one control object per player, and menu controls
+- `test/`: simulation and sound tests, the autopilot they use, and `closeup.js` (console helpers: place cameras, `liveFps()`)
 
 ## Rules to keep
 
@@ -72,14 +85,20 @@ Glue:
 - Physics takes `{ steer, throttle, brake, handbrake, nitro }` and does not know the input device.
 - New tunable numbers go in `config.js` with a comment.
 - Call `input.poll()` exactly once per frame.
+- `track.groundAt(x, z)` is the only source of ground height. Physics, meshes, scenery and cameras all use it.
+- Things only one player may see go on layer `1 + player`; per-view values are set just before that view is drawn.
+- New objects that can enter a tunnel need `IndoorShading`, or they stay bright inside.
+- No more real lights: street and tunnel lamps are done in shaders and road decals, to keep 60 fps.
+- Trucks keep `trucks.minGap` apart along the lap whatever their lane. That is what stops them blocking the road.
+- After moving a checkpoint, run the tests: one checks that cutting across the grass never pays.
 
 ## Conventions
 
 - Metres, seconds, radians. Y is up; the ground is the XZ plane.
 - Forward is `(sin heading, cos heading)` in (x, z), so models face +Z.
 - Positive steer and positive `lateral` mean the driver's right. Turning right lowers `heading`.
-- `s` is distance along the centre line from the start line. Gate 0 is the start/finish line.
-- Ground surfaces all sit at y = 0 and are layered by `renderOrder` (see `trackMesh.js`).
+- `s` is distance along the centre line from the start line. Gate 0 is the start/finish line, gates 1-8 the checkpoints.
+- The drawn land dips slightly under the road, so the two never flicker.
 
 ## Using a downloaded car
 
@@ -95,11 +114,16 @@ It gets the lights on the road, flames and damage, but not the code-built wing, 
 - Only values above `effects.bloomThreshold` glow.
 - Shadows cover the area around one player at a time and are redrawn for each view.
 
+## Sounds
+
+All generated. To use a recording, drop a file into `public/sounds` under a name listed in its `README.md`.
+
 ## Known limits
 
-- Trees and the start banner posts have no collision.
+- Bushes and leaves are not solid; trunks, posts, barriers, walls and trucks are.
+- Browsers play no sound until a click or key press; a controller button alone may not count.
 - Controllers must report Chrome's "standard" layout. Others show a warning on the start screen.
 - In Chrome's full-screen mode, Esc leaves full screen before it can pause.
 - In development, `window.game` exposes the running game in the console.
 
-Not built yet, on purpose: sound, extra menus, more tracks, AI cars, online play.
+Not built yet, on purpose: more tracks, AI racing cars, online play.
