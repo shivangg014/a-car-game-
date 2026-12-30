@@ -90,3 +90,41 @@ export async function liveFps(seconds = 5) {
   const at = (q) => +times[Math.floor(times.length * q)].toFixed(1);
   return { fps: +(1000 / (times.reduce((a, b) => a + b) / times.length)).toFixed(1), median: at(0.5), p99: at(0.99), worst: at(0.9999) };
 }
+
+// Start a race straight away with the live loop stopped, then skip ahead with run(seconds).
+// options: { rivals: '6', monster: 'normal', time: 'night', ... } as in the menus
+export function begin(options = {}, live = false) { // live: keep the real loop running, for liveFps()
+  if (!live) takeOver();
+  game.gate.root.hidden = true;
+  game.gate.open = true;
+  Object.assign(game, options);
+  game.devices = ['wasd', 'arrows'];
+  if (options.time) game.view.setTimeOfDay(options.time);
+  game.startRace();
+}
+
+export function run(seconds) { // physics only, much faster than real time
+  const { simulation, devices, input } = game;
+  for (let t = 0; t < seconds; t += 1 / 120) simulation.step(devices.map((d) => input.read(d)));
+}
+
+// The monster standing in a zone (0-2) and waiting to be told what to do with attack()
+export function summon(zone = 0) {
+  const { monster } = game.simulation;
+  const { stand } = monster.places[zone];
+  Object.assign(monster, { state: 'idle', zone, wait: 1e9, look: 1e9, x: stand.x, z: stand.z, heading: stand.heading - Math.PI / 2 });
+  monster.feet.forEach((foot, i) => Object.assign(foot, { x: stand.x + Math.sin(stand.heading) * (i ? -6 : 6), z: stand.z + Math.cos(stand.heading) * (i ? -6 : 6), lift: 0 }));
+  return monster.places[zone].s;
+}
+
+export function attack(kind, zone = 0, extra = {}) {
+  const { monster } = game.simulation;
+  const { slam, sweep } = monster.config;
+  const s = monster.places[zone].s;
+  const plans = {
+    slam: { lateral: slam.lateral, left: slam.lateral - slam.hand, right: slam.lateral + slam.hand, reach: slam.hand },
+    sweep: { left: sweep.farFrom, right: 7.5, reach: sweep.reach },
+    grab: { target: 0, lateral: 0, left: 0, right: 0, reach: 0, boost: 0 },
+  };
+  monster.force({ kind, s, ...plans[kind], ...extra });
+}

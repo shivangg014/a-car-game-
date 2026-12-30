@@ -89,3 +89,8 @@ tr.p1 td { color: var(--p1); }
 tr.p2 td { color: var(--p2); }
 #dialog-body td, #dialog-body th { padding: 5px 14px; }
 #dialog-body td:nth-child(2), #dialog-body th:nth-child(2) { text-align: left; font-weight: 700; }
+.half .message.alarm { color: #ff4a2e; font-size: 38px; letter-spacing: 1px; animation: alarm 0.5s ease-in-out infinite alternate; }
+.half .message.alarm small { color: #fff; letter-spacing: 0; }
+@keyframes alarm { to { text-shadow: 0 0 22px #ff3a1e; } }
+.half::before { content: ''; position: absolute; inset: 0; opacity: 0; transition: opacity 0.25s; background: radial-gradient(ellipse at center, transparent 45%, #3a0500b0 100%); }
+.half.wrecked::before { opacity: 1; }

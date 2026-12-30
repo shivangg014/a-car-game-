@@ -217,6 +217,14 @@ export const CONFIG = {
     roarSeconds: 2.4,
     clearStand: 26, // no trees or lamp posts this close to where it stands
     clearPath: 13, // or to where it walks
+    glb: '/models/monster.glb', // used instead of the code-built monster if the file exists
+    height: 45, // such a file is scaled to this
+    shake: 0.3, // metres of camera shake from a blow close by
+    slowMotion: { seconds: 1.3, speed: 0.38 }, // for a player who was hit, on their side only
+    warnFrom: 330, // "MONSTER AHEAD" shows when a player is this close to it...
+    warnTo: 90, // ...and no longer below this
+    detailRange: 190, // full detail within this distance of a camera
+    shadowRange: 130, // it casts shadows within this distance
     randomSeed: 77,
   },
 
@@ -317,7 +325,7 @@ export const CONFIG = {
     lookHeight: 1.1, // height of the aim point
     turnFollow: 5, // how fast the camera swings behind the car (higher = stiffer)
     zoomFollow: 3, // how fast distance and fov react to speed
-    maxShake: 0.22, // strongest camera shake after a crash, in metres
+    maxShake: 0.4, // strongest camera shake after a crash, in metres
     shakeFade: 6, // how fast that shake dies away
     near: 0.4, // nearest visible distance
     far: 2200, // furthest visible distance
@@ -465,12 +473,14 @@ export const CONFIG = {
     volumes: { // loudness of each kind of sound
       engine: 0.34, gearShift: 0.16, nitro: 0.5, nitroStart: 0.7, nitroEnd: 0.4,
       crash: 1.1, screech: 0.3, grass: 0.55, wind: 0.32, truckEngine: 0.75, horn: 0.6, mud: 0.7, splash: 0.6, rivalEngine: 0.4,
+      monsterStep: 1.1, monsterRoar: 1.1, monsterSlam: 1.3, monsterSweep: 0.9, warning: 0.5, crush: 1.2,
       countdown: 0.4, checkpoint: 0.35, lap: 0.4, finish: 0.55, missed: 0.4,
     },
     pan: 0.4, // player 1 this far left, player 2 this far right (1 = fully)
     tunnelEcho: 0.55,
     rivalVoices: 2, // engines of this many rivals are heard by each player, nearest first
     rivalRange: 11, // metres at which a rival has half its loudness
+    monsterRange: 55, // metres at which the monster's steps have half their loudness
     truckRange: 16, // metres at which a truck has half its loudness
     crashFrom: 1.5, // impact speeds (m/s): quietest crash that is heard...
     crashFull: 28, // ...and the speed that gives full loudness
@@ -488,8 +498,8 @@ export const CONFIG = {
   },
 
   effects: {
-    softParticles: 3000, // most mud, smoke and dust puffs alive at once
-    glowParticles: 1500, // most flames and embers
+    softParticles: 4500, // most mud, smoke and dust puffs alive at once
+    glowParticles: 2600, // most flames and embers
     bloomThreshold: 2.2, // only things brighter than this glow (sunlit white is about 1.2)
     brightnessLimit: 5, // caps sun glints so they sparkle rather than flare
     bloomStrength: 0.22,

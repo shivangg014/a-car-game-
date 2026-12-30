@@ -2,7 +2,7 @@
 // so tests can run whole races in Node.
 import { CONFIG } from './config.js';
 import { CarPhysics, NEUTRAL_CONTROLS, collideCars } from './carPhysics.js';
-import { Monster, monsterNeeds } from './monster.js';
+import { Monster, monsterNeeds } from './monster/monster.js';
 import { Mud } from './mud.js';
 import { Obstacles } from './obstacles.js';
 import { Race } from './race.js';

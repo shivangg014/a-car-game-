@@ -181,6 +181,27 @@ export class GameAudio {
     });
   }
 
+  // From Monster.takeEvents(). Everything is quieter and duller further away.
+  monsterEvent({ type, x, z, car, target }) {
+    if (!this.sounds || !this.running) return;
+    const { volumes, monsterRange } = this.config;
+    const all = (name, volume, half = monsterRange) => this.players.forEach((player, i) => {
+      const { x: px, z: pz } = this.simulation.cars[i];
+      const near = 1 / (1 + (Math.hypot(px - x, pz - z) / half) ** 2);
+      if (near > 0.02) this.#play(name, player.out, volume * near, { cutoff: 500 + 14000 * near ** 1.5, rate: 0.94 + Math.random() * 0.12 });
+    });
+    if (type === 'step') all('monster_step', volumes.monsterStep);
+    else if (type === 'appear') { all('monster_slam', volumes.monsterSlam, monsterRange * 4); all('monster_step', volumes.monsterStep); }
+    else if (type === 'roar') all('monster_roar', volumes.monsterRoar, monsterRange * 5);
+    else if (type === 'slam') all('monster_slam', volumes.monsterSlam);
+    else if (type === 'sweep') all('monster_sweep', volumes.monsterSweep);
+    else if (type === 'truck') all('car_crush', volumes.crush);
+    else if (type === 'warn' && target !== null && target < 2) this.#play('monster_warning', this.players[target].out, volumes.warning);
+    else if (type === 'nearmiss' && car < 2) this.#play('near_miss', this.players[car].out, volumes.checkpoint);
+    else if (type === 'destroyed') all('car_crush', volumes.crush, 30);
+    else if (type === 'returned' && car < 2) this.#play('car_back', this.players[car].out, volumes.checkpoint);
+  }
+
   // A rival's crash, quieter with distance
   #rivalCrash(car, kind, speed, other) {
     if (other !== undefined && (other < 2 || other > car)) return; // heard through the other car
@@ -250,7 +271,7 @@ export class GameAudio {
     const top = simulation.config.car.topSpeed;
     const speed = Math.abs(car.forwardSpeed);
     const finished = race.isFinished(i);
-    const throttle = finished ? 0 : Math.max(control.throttle, car.reversing ? control.brake : 0, car.nitro.level);
+    const throttle = finished || car.destroyed ? 0 : Math.max(control.throttle, car.reversing ? control.brake : 0, car.nitro.level);
 
     // Engine: three recordings at different engine speeds, blended by the current one
     const { gearbox } = player;

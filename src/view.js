@@ -5,17 +5,21 @@ import { carLook } from './car/carLook.js';
 import { crashTextures } from './car/carLights.js';
 import { CarModel } from './car/carModel.js';
 import { ChaseCamera } from './chaseCamera.js';
+import { AttackMarker } from './attackMarker.js';
 import { Effects } from './effects.js';
 import { createEnvironment } from './environment.js';
 import { IndoorShading } from './indoorShading.js';
 import { Grass } from './grass.js';
 import { noiseMap } from './groundShading.js';
 import { createMudMeshes } from './mudMesh.js';
+import { MonsterEffects } from './monster/monsterEffects.js';
+import { MonsterModel } from './monster/monsterModel.js';
 import { NameTag } from './nameTags.js';
 import { Particles } from './particles.js';
 import { RaceMarkers } from './raceMarkers.js';
 import { createRoadside } from './roadside.js';
 import { RenderPipeline } from './renderPipeline.js';
+import { SlowMotion } from './slowMotion.js';
 import { SpeedLines } from './speedLines.js';
 import { TimeOfDay } from './timeOfDay.js';
 import { TruckModel } from './truckModel.js';
@@ -51,7 +55,7 @@ function boxHides({ x, z, heading }, { length, width }, camera, car) {
 
 export class View {
   // images: from loadImages(). skies: { day, sunset } from loadSky(). carGlb: optional scene from loadCarGlb()
-  constructor(canvas, simulation, config, quality, { images, skies, carGlb = null }) {
+  constructor(canvas, simulation, config, quality, { images, skies, carGlb = null, monsterGlb = null }) {
     this.simulation = simulation;
     this.config = config;
     this.views = [0, 1]; // one per player
@@ -95,6 +99,10 @@ export class View {
     });
     this.cameras = this.views.map(() => new ChaseCamera(config.camera, config.car.topSpeed, this.groundAt, (pose, position) => simulation.tunnels.keepCameraClear(pose, position)));
 
+    this.monster = new MonsterModel(this.scene, simulation.monster, simulation.track, this.groundAt, config.monster, monsterGlb);
+    this.attackMarker = new AttackMarker(this.scene, simulation.track, simulation.monster, this.groundAt, config.monster);
+    this.monsterEffects = new MonsterEffects(this, config.monster);
+
     this.particles = new Particles(this.scene, config.damage, this.groundAt);
     this.effects = new Effects(this.scene, noiseMap(), config.effects, this.groundAt);
     createMudMeshes(this.scene, simulation.track, simulation.mud, images);
@@ -108,6 +116,12 @@ export class View {
       this.scene.add(lines.mesh);
       return lines;
     });
+
+    // Everything that moves, so that one view can show it in slow motion
+    this.slowMotion = new SlowMotion([
+      ...this.models.flatMap((m) => [m.group, m.shell]), ...this.trucks.flatMap(({ model }) => model.parts),
+      this.monster.group, ...this.monster.bones, this.attackMarker.mesh,
+    ], config.monster.slowMotion);
 
     this.time.set(config.race.timeOfDay);
     this.#lightEffects();
@@ -176,11 +190,54 @@ export class View {
       m.group.visible = racing;
       if (this.tags[i] && !racing) this.tags[i].sprite.visible = false;
     });
-    this.models.forEach((m) => m.damage.reset());
+    this.models.forEach((m) => { m.wreck.repair(); m.damage.reset(); });
+    this.attackMarker.clear();
+    this.views.forEach((i) => this.slowMotion.stop(i));
     this.particles.clear();
     this.effects.clear();
     this.tracks.clear();
     this.dirt.forEach((d, i) => { d.amount = 0; this.models[i].setDirt(0); });
+  }
+
+  // A car has been destroyed: 'slam', 'sweep' or 'grab'
+  wreckCar(i, how) {
+    const { damage, wreck } = this.models[i];
+    for (let k = 0; k < 3; k++) { // dents all over
+      damage.cooldown = 0;
+      const a = Math.random() * Math.PI * 2;
+      damage.hit({ x: Math.cos(a) * 0.9, z: Math.sin(a) * 1.9 }, { x: Math.cos(a), z: Math.sin(a) }, 28);
+    }
+    wreck.start(how);
+    if (i < 2) this.slowMotion.start(i);
+  }
+
+  // It is back on the track, as good as new.
+  returnCar(i) {
+    this.models[i].wreck.repair();
+    this.models[i].damage.reset();
+    this.dirt[i].amount = 0;
+    this.models[i].setDirt(0);
+    if (i < 2) this.slowMotion.stop(i);
+  }
+
+  // For the player whose car was hit: circle the wreck, starting from behind it.
+  #watchWreck(i) {
+    const { camera } = this.cameras[i];
+    const seconds = this.slowMotion.since[i];
+    const { position } = this.models[i].group;
+    const lift = this.models[i].shell.position.y;
+    const { track } = this.simulation;
+    const road = track.nearest(position.x, position.z);
+    // Along the road and on the side away from the monster
+    const a = road.heading + Math.PI + 0.6 + seconds * 0.3;
+    const away = (this.models[i].wreck.how === 'slam' ? 13 : 9) + Math.min(6, lift * 0.5);
+    const at = new THREE.Vector3(position.x + Math.sin(a) * away, 0, position.z + Math.cos(a) * away);
+    at.y = Math.max(this.groundAt(at.x, at.z) + 1, position.y + 2.6);
+    const move = 1 - (1 - Math.min(1, seconds / 0.35)) ** 3;
+    camera.position.lerp(at, move);
+    camera.lookAt(position.x, position.y + 0.6 + lift * 0.8, position.z);
+    camera.fov = this.config.camera.fov - 6 * move;
+    camera.updateProjectionMatrix();
   }
 
   // Show crashes reported by the simulation. Returns [{ car, severity }] for those that
@@ -252,7 +309,7 @@ export class View {
       this.roadside.addLight(poses[0].x, poses[0].z, indoor.lampLight.value);
       const near = Math.min(...this.views.map((i) => Math.hypot(this.poses[i].x - poses[0].x, this.poses[i].z - poses[0].z)));
       model.update(poses, {
-        speed: truck.speed, braking: truck.braking, signal: truck.signal,
+        speed: truck.speed, braking: truck.braking, signal: truck.signal, wrecked: truck.wrecked,
         darkness: Math.max(indoor.darkness, this.time.look.lampsNeeded), distance: near,
       }, this.groundAt, dt);
       this.cameras.forEach(({ camera }, i) => {
@@ -299,7 +356,10 @@ export class View {
       this.indoors.updateObject(indoor, pose.x, pose.z);
       this.roadside.addLight(pose.x, pose.z, indoor.lampLight.value);
       const darkness = Math.max(indoor.darkness, this.time.look.lampsNeeded);
-      model.update({ ...lightState(car), darkness }, dt);
+      model.update({ ...lightState(car), darkness, dead: car.destroyed > 0 }, dt);
+      if (model.wreck.how) model.wreck.update(Math.max(0.001, car.destroyed), car.lift);
+      // Blinks while nothing can touch it
+      model.group.visible = !car.protection || (car.protection * 7) % 1 < 0.6;
       model.group.updateMatrixWorld();
       if (i < 2 || this.time.look.lampsNeeded || darkness) model.lights.drape(this.groundAt);
       const { nitro } = this.config;
@@ -311,6 +371,9 @@ export class View {
       return pose;
     });
     this.#updateTrucks(alpha, dt);
+    this.monster.update(dt);
+    this.attackMarker.update(dt);
+    this.monsterEffects.update(dt);
     this.tracks.update(dt);
     this.simulation.cars.forEach((car, i) => this.#updateMud(i, car, dt));
     this.effects.update(dt);
@@ -320,13 +383,21 @@ export class View {
     this.forest.update(dt);
     this.grass.update(dt);
     this.markers.update(dt);
+    this.slowMotion.record(dt);
     for (const i of this.views) this.forest.updateView(i, this.poses[i]);
     this.pipeline.render((i) => {
       this.trucks.forEach(({ model, solid }) => { model.look.solid.value = solid[i]; });
+      const past = this.slowMotion.apply(i);
+      if (past) this.effects.time.value = this.effects.now - this.slowMotion.lag[i];
+      if (this.slowMotion.since[i] !== null) this.#watchWreck(i);
       this.#prepareRivals(this.cameras[i].camera);
+      this.monster.setDetail(this.cameras[i].camera);
       this.time.aimShadows(this.poses[i]);
       this.time.setHaze(this.carIndoors[i].darkness, this.config.tunnels); // only for the player inside
+      if (this.monster.bones.length) this.monster.refresh();
       this.renderer.render(this.scene, this.cameras[i].camera);
+      if (past) this.slowMotion.restore();
+      this.effects.time.value = this.effects.now;
     });
   }
 }

@@ -8,6 +8,7 @@ import { createCarMaterials } from './carMaterials.js';
 import { ExhaustFlames, buildNitroBottle, createNitroMaterials } from './carNitro.js';
 import { buildFarCar } from './carFar.js';
 import { buildLivery, createLiveryMaterials } from './carLivery.js';
+import { CarWreck } from './carWreck.js';
 import { buildSpoiler } from './carSpoiler.js';
 import { buildWheel } from './carWheels.js';
 import { PartCollector } from './geometryTools.js';
@@ -37,7 +38,9 @@ export class CarModel {
     this.look = look;
     this.group = new THREE.Group();
     this.close = new THREE.Group(); // everything with full detail
-    this.group.add(this.close);
+    this.shell = new THREE.Group(); // all bodywork; crushed and turned over by CarWreck
+    this.shell.add(this.close);
+    this.group.add(this.shell);
     this.materials = {
       ...createCarMaterials(look, config), ...createLightMaterials(), ...createNitroMaterials(),
       ...(look.rival ? createLiveryMaterials(look) : {}),
@@ -52,13 +55,14 @@ export class CarModel {
     this.flames = new ExhaustFlames(this.group, CONFIG.nitro);
     this.damage = new CarDamage(this, CONFIG.damage, config, !look.rival);
     this.group.add(this.#contactShadow());
+    this.wreck = new CarWreck(this);
   }
 
   #addFar() {
     this.materials.far = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.35, roughness: 0.32, envMapIntensity: this.config.reflectionStrength });
     this.far = buildFarCar(getBlueprint(this.config), this.look, this.materials, this.config);
     this.far.visible = false;
-    this.group.add(this.far);
+    this.shell.add(this.far);
   }
 
   // Full detail or the light version? Set before each view is drawn.

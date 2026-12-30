@@ -6,6 +6,7 @@ import { Hud } from './hud.js';
 import { loadImages, loadSky } from './images.js';
 import { Input } from './input.js';
 import { Dialog, Gate, MenuFocus, Picker, StartScreen, resultsTable } from './screens.js';
+import { loadMonsterGlb } from './monster/monsterModel.js';
 import { Simulation } from './simulation.js';
 import { View } from './view.js';
 
@@ -19,6 +20,7 @@ const SETTINGS = {
   volume: { options: CONFIG.sound.choices.map(String), start: String(CONFIG.sound.startVolume) },
   rivals: { options: CONFIG.rivals.choices.map(String), start: String(CONFIG.rivals.count) },
   difficulty: { options: Object.keys(CONFIG.rivals.difficulties), start: CONFIG.rivals.difficulty },
+  monster: { options: ['off', ...Object.keys(CONFIG.monster.levels)], start: CONFIG.monster.level },
   laps: { options: CONFIG.race.lapChoices.map(String), start: String(CONFIG.race.laps) },
 };
 const loadSetting = (name) => {
@@ -52,6 +54,7 @@ class Game {
     picker('laps');
     picker('rivals');
     picker('difficulty');
+    picker('monster');
     this.audio = new GameAudio(this.simulation, CONFIG.sound);
     // The sound setting is on two screens, which are kept the same.
     this.soundPickers = [...document.querySelectorAll('.sound')].map((root) => new Picker(root, 0, (value) => this.setVolume(value)));
@@ -105,7 +108,7 @@ class Game {
   }
 
   #resetRace() {
-    this.simulation.restart({ laps: Number(this.laps), rivals: Number(this.rivals), difficulty: this.difficulty });
+    this.simulation.restart({ laps: Number(this.laps), rivals: Number(this.rivals), difficulty: this.difficulty, monster: this.monster });
     this.view.repairCars();
     this.hud.reset();
     this.audio.reset();
@@ -227,6 +230,15 @@ class Game {
       this.hud.showEvent(event);
       this.audio.event(event);
     }
+    for (const event of [...this.simulation.monster.takeEvents(), ...this.simulation.takeReturned().map((car) => ({ type: 'returned', car }))]) {
+      if (event.type === 'returned') this.view.returnCar(event.car);
+      this.audio.monsterEvent(event);
+      this.hud.showMonsterEvent(event);
+      for (const { player, strength, ms } of this.view.monsterEffects.show(event)) {
+        this.input.rumble(this.devices[player], strength, strength * 0.7, ms);
+        this.nextRumble = performance.now() + ms;
+      }
+    }
     const impacts = this.simulation.takeImpacts();
     impacts.forEach((hit) => this.audio.impact(hit));
     this.audio.update(controls, dt);
@@ -239,10 +251,10 @@ class Game {
   }
 }
 
-const [images, day, sunset, carGlb] = await Promise.all([
-  loadImages(), loadSky('day'), loadSky('sunset'), loadCarGlb(CONFIG.carModel.glb.url),
+const [images, day, sunset, carGlb, monsterGlb] = await Promise.all([
+  loadImages(), loadSky('day'), loadSky('sunset'), loadCarGlb(CONFIG.carModel.glb.url), loadMonsterGlb(CONFIG.monster.glb),
 ]);
-const game = new Game({ images, skies: { day, sunset }, carGlb });
+const game = new Game({ images, skies: { day, sunset }, carGlb, monsterGlb });
 if (import.meta.env.DEV) window.game = game; // for poking at from the console
 
 function loop(now) {

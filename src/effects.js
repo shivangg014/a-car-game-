@@ -54,7 +54,7 @@ const FRAGMENT = `
 const SHAPES = {
   // Lit puffs and clods. Low noise detail makes smoke billow.
   soft: `
-    vec2 q = vAt * 0.055 + vSeed * 5.0 + vAge * 0.05;
+    vec2 q = vAt * 0.011 + vSeed * 5.0 + vAge * 0.012;
     float puff = texture2D(noiseMap, q).r * 0.6 + texture2D(noiseMap, q * 2.3).g * 0.4;
     float body = smoothstep(1.0, 0.25, r + (puff - 0.5) * 0.9);
     float fade = smoothstep(0.0, 0.06, vAge) * (1.0 - smoothstep(0.45, 1.0, vAge));
@@ -63,7 +63,7 @@ const SHAPES = {
     if (gl_FragColor.a < 0.004) discard;`,
   // Things that shine
   glow: `
-    vec2 q = vAt * 0.07 + vec2(vSeed * 5.0, vSeed * 3.0 - vAge * 0.12);
+    vec2 q = vAt * 0.012 + vec2(vSeed * 5.0, vSeed * 3.0 - vAge * 0.03);
     float lick = texture2D(noiseMap, q).r * 0.55 + texture2D(noiseMap, q * 2.1).b * 0.45;
     float body = smoothstep(1.0, 0.1, r + (lick - 0.45) * 1.1);
     float fade = smoothstep(0.0, 0.04, vAge) * pow(1.0 - vAge, 0.8);
@@ -191,6 +191,56 @@ export class Effects {
         vx: v.x * (0.25 + Math.random() * 0.45) + spread(1.6), vy: 1 + Math.random() * (1.5 + speed * 0.09) * depth, vz: v.z * (0.25 + Math.random() * 0.45) + spread(1.6),
         life: 0.5 + Math.random() * 0.7, size: 0.05 + Math.random() * 0.13, endSize: 0.12 + Math.random() * (wet > 0.8 ? 0.8 : 0.2),
         gravity: 9.8, drag: 0.7, color: [0.125 * shade, 0.075 * shade, 0.04 * shade], alpha: wet > 0.8 ? 0.35 : 0.95, ground: y,
+      });
+    });
+  }
+
+  // Dust pushed outwards from a heavy blow or footstep
+  dust({ x, y, z }, radius, count, size) {
+    this.#times(count, () => {
+      const a = Math.random() * Math.PI * 2;
+      const out = radius * (0.5 + Math.random() * 0.6);
+      const speed = 4 + Math.random() * 9 * size;
+      const shade = 0.75 + Math.random() * 0.4;
+      this.soft.add(this.now, {
+        x: x + Math.cos(a) * out, y: y + 0.4 * size, z: z + Math.sin(a) * out,
+        vx: Math.cos(a) * speed, vy: 1 + Math.random() * 3.4 * size, vz: Math.sin(a) * speed,
+        life: 1.2 + Math.random() * 1.6 * size, size: 1.2 * size, endSize: (4 + Math.random() * 4) * size,
+        gravity: 0.2, drag: 2.2, color: [0.3 * shade, 0.25 * shade, 0.19 * shade], alpha: 0.4, ground: y,
+      });
+    });
+  }
+
+  // shade: 0 black to 1 white. rise: how large the puffs get
+  smoke({ x, y, z }, radius, count, shade, rise) {
+    this.#times(count, () => {
+      this.soft.add(this.now, {
+        x: x + spread(radius), y: y + spread(radius * 0.4), z: z + spread(radius),
+        vx: spread(0.8) + 0.9, vy: 1.6 + Math.random() * 2.6, vz: spread(0.8) + 0.5,
+        life: 1.5 + Math.random() * 1.8, size: radius * 0.9, endSize: rise * (0.8 + Math.random() * 0.6),
+        gravity: -0.3, drag: 0.5, color: [shade, shade * 0.95, shade * 0.9], alpha: 0.42,
+      });
+    });
+  }
+
+  flames({ x, y, z }, radius, count, height) {
+    this.#times(count, () => {
+      this.glow.add(this.now, {
+        x: x + spread(radius), y: y + spread(radius * 0.3), z: z + spread(radius),
+        vx: spread(0.9), vy: height * (0.5 + Math.random()), vz: spread(0.9),
+        life: 0.28 + Math.random() * 0.4, size: radius * (0.7 + Math.random() * 0.7), endSize: radius * 0.35,
+        drag: 0.6, color: [2.6, 0.75 + Math.random() * 0.35, 0.1], alpha: 0.75,
+      });
+    });
+  }
+
+  embers({ x, y, z }, radius, count, speed) {
+    this.#times(count, () => {
+      this.glow.add(this.now, {
+        x: x + spread(radius), y: y + spread(radius * 0.5), z: z + spread(radius),
+        vx: spread(speed * 0.5) + 0.6, vy: speed * (0.25 + Math.random() * 0.9), vz: spread(speed * 0.5),
+        life: 0.9 + Math.random() * 1.6, size: 0.16 + Math.random() * 0.14, endSize: 0.05,
+        gravity: speed > 5 ? 5 : -0.2, drag: 0.7, color: [6, 1.7, 0.25], alpha: 1, ground: y - 60,
       });
     });
   }

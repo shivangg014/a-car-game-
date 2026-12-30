@@ -30,7 +30,7 @@ export class Hud {
       half.innerHTML = HALF_TEMPLATE;
       const get = (name) => half.querySelector(`.${name}`);
       return {
-        position: half.querySelector('.position b'), total: half.querySelector('.position small'), gaps: [...half.querySelectorAll('.gaps span')], lap: get('lap'), time: get('time'), message: get('message'), arrow: get('arrow'), arrowShape: half.querySelector('.arrow svg'), speed: get('kmh'),
+        half, position: half.querySelector('.position b'), total: half.querySelector('.position small'), gaps: [...half.querySelectorAll('.gaps span')], lap: get('lap'), time: get('time'), message: get('message'), arrow: get('arrow'), arrowShape: half.querySelector('.arrow svg'), speed: get('kmh'),
         nitro: get('nitro'), fuel: half.querySelector('.bar i'),
       };
     });
@@ -45,6 +45,13 @@ export class Hud {
   reset() {
     this.notes = [null, null];
     this.gapsAt = [];
+  }
+
+  // From Monster.takeEvents()
+  showMonsterEvent({ type, car }) {
+    const until = (seconds) => this.simulation.race.time + seconds;
+    if (type === 'appear') this.notes = [0, 1].map(() => ({ title: 'MONSTER AHEAD', detail: 'Stay off the red areas', until: until(4), alarm: true }));
+    if (type === 'nearmiss' && car < 2) this.notes[car] = { title: 'Near miss!', detail: '+ nitro', until: until(1.6) };
   }
 
   // Show a race event (from Race.takeEvents) to the player it belongs to.
@@ -75,7 +82,8 @@ export class Hud {
       el.fuel.style.transform = `scaleX(${nitro.fuel})`;
       el.nitro.classList.toggle('boosting', nitro.active);
       el.nitro.classList.toggle('empty', nitro.fuel < 0.02);
-      const [title, detail = ''] = this.#message(race, i, resetKeys[i]);
+      el.half.classList.toggle('wrecked', cars[i].destroyed > 0);
+      const [title, detail = '', alarm = false] = this.#message(race, i, resetKeys[i]);
       const key = `${title}|${detail}`;
       if (el.shown !== key) {
         el.shown = key;
@@ -84,6 +92,7 @@ export class Hud {
         el.message.replaceChildren(title, small);
       }
       const missed = race.players[i].missedGate && !race.isFinished(i);
+      el.message.classList.toggle('alarm', alarm);
       el.message.classList.toggle('warning', missed || race.players[i].wrongWay);
       el.arrow.hidden = !missed;
       if (missed) { // points at the missed checkpoint, as seen from this player's camera
@@ -94,7 +103,7 @@ export class Hud {
       }
     });
     this.countdown.textContent = this.#countdownText(race);
-    this.minimap.draw(cars, race.gates, [0, 1].map((i) => (race.isFinished(i) ? -1 : race.nextGateIndex(i))), this.simulation.trucks.list);
+    this.minimap.draw(cars, race.gates, [0, 1].map((i) => (race.isFinished(i) ? -1 : race.nextGateIndex(i))), this.simulation.trucks.list, this.simulation.monster);
   }
 
   // Seconds to the cars in front and behind, a few times a second so they can be read
@@ -112,9 +121,23 @@ export class Hud {
     const player = race.players[i];
     const note = this.notes[i];
     if (race.isFinished(i)) return ['Finished!', formatTime(player.finishTime)];
+    const { monster, cars, track } = this.simulation;
+    const car = cars[i];
+    if (car.destroyed) return ['DESTROYED', 'Back at the last checkpoint in a moment', true];
+    const { attack } = monster;
+    if (attack?.kind === 'grab' && attack.target === i && !attack.struck) {
+      return attack.escaping ? ['You got away!'] : ['HIT NITRO!', 'Boost out of its hand', true];
+    }
+    if (car.protection > 0) return [note && race.time < note.until ? note.title : 'Go!', `Protected for ${Math.ceil(car.protection)} s`];
     if (player.missedGate) return ['Missed checkpoint', `Follow the arrow, or press ${resetKey}`];
     if (player.wrongWay) return ['Wrong way!'];
-    if (note && race.time < note.until) return [note.title, note.detail];
+    if (note && race.time < note.until) return [note.title, note.detail, note.alarm];
+    if (monster.active) { // each time it is standing just ahead
+      const { warnFrom, warnTo } = this.config.monster;
+      const metres = track.delta(track.nearest(car.x, car.z).s, monster.places[monster.zone].s);
+      const there = monster.state !== 'walking' || Math.hypot(monster.x - monster.places[monster.zone].stand.x, monster.z - monster.places[monster.zone].stand.z) < 40;
+      if (there && metres < warnFrom && metres > warnTo) return ['MONSTER AHEAD', `${Math.round(metres / 10) * 10} m`, true];
+    }
     return [''];
   }
 

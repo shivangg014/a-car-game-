@@ -72,6 +72,21 @@ export class Particles {
       new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.4, flatShading: true }), config.debrisPool, groundAt,
     );
     this.debris.mesh.castShadow = true;
+    // Large pieces: wheels and panels torn off a car, and rocks thrown up by the monster
+    const wheel = new THREE.CylinderGeometry(0.34, 0.34, 0.26, 18).rotateZ(Math.PI / 2);
+    const panel = new THREE.BoxGeometry(0.85, 0.03, 0.6, 3, 1, 2);
+    const bent = panel.attributes.position;
+    for (let i = 0; i < bent.count; i++) bent.setY(i, bent.getY(i) + 0.14 * Math.sin(bent.getX(i) * 3 + bent.getZ(i) * 2));
+    panel.computeVertexNormals();
+    const pool = (geometry, material, count) => {
+      const made = new Pool(scene, geometry, new THREE.MeshStandardMaterial(material), count, groundAt);
+      made.mesh.castShadow = true;
+      return made;
+    };
+    this.wheels = pool(wheel, { color: 0x101113, roughness: 0.85 }, 8);
+    this.panels = pool(panel, { roughness: 0.4, metalness: 0.4, side: THREE.DoubleSide }, 24);
+    this.rocks = pool(new THREE.DodecahedronGeometry(0.3), { color: 0x2a2522, roughness: 0.95, flatShading: true }, 56);
+    for (let i = 0; i < 24; i++) this.panels.mesh.setColorAt(i, new THREE.Color(0x15171a));
     // Set up colours now: adding them during the first crash would rebuild the shader.
     for (let i = 0; i < config.debrisPool; i++) this.debris.mesh.setColorAt(i, new THREE.Color(0x15171a));
   }
@@ -105,6 +120,33 @@ export class Particles {
     if (pieces) this.debris.mesh.instanceColor.needsUpdate = true;
   }
 
+  #throw(pool, position, velocity, out, up, life, size = 1) {
+    const { item, index } = pool.spawn();
+    const a = Math.random() * Math.PI * 2;
+    const v = out * (0.35 + Math.random() * 0.8);
+    item.total = item.life = life * (0.8 + Math.random() * 0.4);
+    item.size = size;
+    item.position.copy(position);
+    item.velocity.set(velocity.x * 0.7 + Math.cos(a) * v, up * (0.5 + Math.random() * 0.7), velocity.z * 0.7 + Math.sin(a) * v);
+    item.spin.set(...[0, 1, 2].map(() => (Math.random() - 0.5) * 20));
+    return index;
+  }
+
+  // A car coming apart. velocity: { vx, vz }
+  scatter(position, { vx, vz }, color, force) {
+    const velocity = { x: vx, z: vz };
+    for (let i = 0; i < 2; i++) this.#throw(this.wheels, position, velocity, 7 * force, 9 * force, 2.6);
+    for (let i = 0; i < 7; i++) {
+      const index = this.#throw(this.panels, position, velocity, 6 * force, 8 * force, 2.4, 0.6 + Math.random() * 0.7);
+      this.panels.mesh.setColorAt(index, new THREE.Color(i % 3 ? color : 0x15171a));
+    }
+    this.panels.mesh.instanceColor.needsUpdate = true;
+  }
+
+  rubble(position, count) {
+    for (let i = 0; i < count * this.amount; i++) this.#throw(this.rocks, position, { x: 0, z: 0 }, 9, 11, 2, 0.4 + Math.random() ** 2 * 1.6);
+  }
+
   update(dt) {
     const turn = new THREE.Quaternion();
     const scale = new THREE.Vector3();
@@ -120,10 +162,15 @@ export class Particles {
       const shrink = Math.min(1, p.life * 3); // vanish smoothly
       matrix.compose(p.position, turn.setFromEuler(p.turn), scale.setScalar(p.size * shrink));
     });
+    for (const pool of [this.wheels, this.panels, this.rocks]) {
+      pool.update(dt, 0.45, (p, matrix, step) => {
+        p.turn.set(p.turn.x + p.spin.x * step, p.turn.y + p.spin.y * step, p.turn.z + p.spin.z * step);
+        matrix.compose(p.position, turn.setFromEuler(p.turn), scale.setScalar(p.size * Math.min(1, p.life * 3)));
+      });
+    }
   }
 
   clear() {
-    this.sparks.clear();
-    this.debris.clear();
+    for (const pool of [this.sparks, this.debris, this.wheels, this.panels, this.rocks]) pool.clear();
   }
 }

@@ -37,7 +37,7 @@ export class Minimap {
   }
 
   // next: index of each player's next gate
-  draw(cars, gates, next, trucks) {
+  draw(cars, gates, next, trucks, monster = null) {
     const { ctx } = this;
     ctx.clearRect(0, 0, ...this.size);
     ctx.lineJoin = 'round';
@@ -87,6 +87,8 @@ export class Minimap {
       ctx.strokeRect(x - 3.5, y - 3.5, 7, 7);
     }
 
+    if (monster?.active) this.#monster(monster);
+
     ctx.strokeStyle = '#fff';
     ctx.lineWidth = 2;
     // Players last and larger, so they are never hidden
@@ -98,5 +100,19 @@ export class Minimap {
       ctx.fill();
       ctx.stroke();
     });
+  }
+
+  // A horned head, red while it attacks
+  #monster({ x, z, attack }) {
+    const { ctx } = this;
+    const [a, b] = this.toMap(x, z);
+    ctx.fillStyle = attack ? '#ff2a12' : '#ff7b1f';
+    ctx.strokeStyle = '#2a0600';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (const [dx, dy] of [[-8, -10], [-4, -5], [0, -11], [4, -5], [8, -10], [7, 3], [0, 9], [-7, 3]]) ctx.lineTo(a + dx, b + dy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
   }
 }

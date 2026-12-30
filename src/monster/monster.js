@@ -3,7 +3,7 @@
 //
 // One attack at a time, always announced first. Every attack leaves part of the road free, and
 // the places about to be hit are listed in simulation.dangers for the computer drivers.
-import { seededRandom } from './random.js';
+import { seededRandom } from '../random.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a));

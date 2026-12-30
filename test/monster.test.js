@@ -134,7 +134,7 @@ for (let zone = 0; zone < 3; zone++) {
   test(`monster zone ${zone + 1}: a grab is escaped with nitro, and only with nitro`, () => {
     for (const boost of [true, false]) {
       const { sim, monster, s } = stage(zone);
-      put(sim, 0, s - 60, 0, 45);
+      put(sim, 0, s - 85, 0, 45);
       monster.force({ kind: 'grab', target: 0, s, lateral: 0, left: 0, right: 0, reach: 0, boost: 0 });
       const { warning } = monster.attack;
       const events = [];

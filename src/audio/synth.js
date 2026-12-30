@@ -238,6 +238,51 @@ export const SOUNDS = {
       return normalise(low(raw, rate, 1500), 0.8);
     },
   },
+  // The monster
+  monster_step: {
+    make: (rate) => crash(rate, 1.7, [thump(rate, 1.4, 74, 24, 0.42), 2], [burst(rate, 0.8, 130, 0.5, 0.2), 3], [burst(rate, 1.2, 620, 0.5, 0.2), 0.5], [debris(rate, 1.6, 22, 300, 1300), 0.16]),
+  },
+  monster_roar: {
+    make: (rate) => {
+      // A deep throat: slow uneven pulses through moving vowel-like resonances
+      const seconds = 3;
+      let phase = 0;
+      let drift = 0;
+      const raw = buffer(rate, seconds, (t) => {
+        drift += (noise() - drift) * 0.004;
+        const f = 52 + 34 * Math.sin(Math.PI * Math.min(1, t / 2.2)) - 14 * (t / seconds) + drift * 160;
+        phase += f / rate;
+        const saw = (phase % 1) * 2 - 1;
+        const sub = ((phase * 0.5) % 1) * 2 - 1;
+        return (saw * 0.6 + sub * 0.7) * (0.72 + 0.28 * Math.sin(TAU * 23 * t + drift * 40)) + noise() * 0.42;
+      });
+      const [a, b, c] = [band(raw, rate, 210, 1.4), band(raw, rate, 560, 1.8), band(raw, rate, 1500, 1.2)];
+      const out = low(raw, rate, 150).map((v, i) => {
+        const t = i / rate;
+        const open = Math.min(1, t / 0.35) * Math.min(1, (seconds - t) / 1.1);
+        return Math.tanh((v * 2.2 + a[i] * 2.4 + b[i] * 2.1 * open + c[i] * 0.9 * open) * 1.7) * open;
+      });
+      return normalise(out, 0.95);
+    },
+  },
+  monster_slam: {
+    make: (rate) => crash(rate, 2.4, [thump(rate, 2, 95, 21, 0.55), 2.4], [burst(rate, 1, 240, 0.4, 0.22), 3.4], [burst(rate, 1.2, 1400, 0.5, 0.13), 1.5], [debris(rate, 2.3, 60, 350, 2400), 0.34]),
+  },
+  monster_sweep: {
+    make: (rate) => {
+      const n = buffer(rate, 1.5, noise);
+      const [a, b] = [band(n, rate, 170, 0.6), band(n, rate, 620, 0.6)];
+      return normalise(a.map((v, i) => { const t = i / rate; const rise = Math.exp(-(((t - 0.6) / 0.27) ** 2)); return v * 2.5 * rise + b[i] * rise * rise; }), 0.9);
+    },
+  },
+  monster_warning: { make: (rate) => tone(rate, 0.75, [[233, 0, 0.16], [311, 0, 0.16, 0.7], [233, 0.24, 0.2], [311, 0.24, 0.2, 0.7]]) },
+  car_crush: {
+    make: (rate) => crash(rate, 2.2, [thump(rate, 0.7, 150, 34, 0.2), 1.6], [burst(rate, 0.7, 700, 0.5, 0.14), 2.6], [burst(rate, 0.8, 3000, 0.7, 0.1), 1.5],
+      [clang(rate, 1.6, [[141, 0.8, 0.4], [263, 0.6, 0.35], [517, 0.45, 0.26], [883, 0.35, 0.2], [1607, 0.2, 0.12]]), 1.2],
+      [mix(Math.round(rate * 2), ...[0.09, 0.2, 0.33, 0.52].map((at) => [burst(rate, 0.3, 1300 + at * 1500, 2.5, 0.05), 2.4, Math.round(at * rate)])), 1], [debris(rate, 2.2, 50, 1500, 6500), 0.5]),
+  },
+  car_back: { make: (rate) => tone(rate, 0.8, [[392, 0, 0.12], [587, 0.08, 0.14], [784, 0.16, 0.3]]) },
+  near_miss: { make: (rate) => tone(rate, 0.5, [[1175, 0, 0.08], [1568, 0.06, 0.18]]) },
   beep: { make: (rate) => tone(rate, 0.3, [[620, 0, 0.12]]) },
   go: { make: (rate) => tone(rate, 0.9, [[1240, 0, 0.3], [930, 0, 0.3, 0.5]]) },
   checkpoint: { make: (rate) => tone(rate, 0.9, [[988, 0, 0.16], [1319, 0.09, 0.3]]) },

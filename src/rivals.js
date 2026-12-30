@@ -272,7 +272,7 @@ class Driver {
     this.stats.blocks += 1;
   }
 
-  // --- Danger areas on the road ({ s, reach, left, right, time }): see monster.js ---
+  // --- Danger areas on the road ({ s, reach, left, right, time }): see monster/monster.js ---
 
   #danger({ s, reach, left, right, time, noticed }, me, speed, c) {
     if (!this.#notices(noticed)) return 0;

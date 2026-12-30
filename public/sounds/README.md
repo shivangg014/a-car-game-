@@ -21,6 +21,8 @@ Played once:
 - `splash`: hitting a puddle of mud
 - `crash_car`, `crash_barrier`, `crash_wall`, `crash_tree`, `crash_truck`
 - `truck_horn`
+- `monster_step`, `monster_roar`, `monster_slam`, `monster_sweep`, `monster_warning` (you are its target)
+- `car_crush` (destroyed by the monster), `car_back` (back on the track), `near_miss`
 - `beep` (countdown), `go`, `checkpoint`, `lap`, `finish`, `missed`
 
 Look for the CC0 licence, for example with the licence filter on freesound.org, and note the source

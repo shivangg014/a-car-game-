@@ -227,11 +227,12 @@ export class CarLights {
   }
 
   // darkness: 0 in daylight to 1 where the headlights are the main light
-  update({ braking, reversing, darkness = 0 }, dt) {
+  // dead: a wreck; everything off
+  update({ braking, reversing, darkness = 0, dead = false }, dt) {
     const c = this.config;
     this.time += dt;
-    const left = this.#brightness('L');
-    const right = this.#brightness('R');
+    const left = dead ? 0 : this.#brightness('L');
+    const right = dead ? 0 : this.#brightness('R');
     const blend = 1 - Math.exp(-c.response * dt);
     this.brake += ((braking ? 1 : 0) - this.brake) * blend;
     this.reverse += ((reversing ? 1 : 0) - this.reverse) * blend;
@@ -239,7 +240,7 @@ export class CarLights {
     const m = this.materials;
     if (m.headGlowL) m.headGlowL.emissiveIntensity = c.headlightGlow * left;
     if (m.headGlowR) m.headGlowR.emissiveIntensity = c.headlightGlow * right;
-    if (m.tail) m.tail.emissiveIntensity = c.tailGlow + (c.brakeGlow - c.tailGlow) * this.brake;
+    if (m.tail) m.tail.emissiveIntensity = dead ? 0 : c.tailGlow + (c.brakeGlow - c.tailGlow) * this.brake;
     if (m.reverse) m.reverse.emissiveIntensity = c.reverseGlow * this.reverse;
 
     const front = (left + right) / 2;

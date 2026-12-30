@@ -292,10 +292,17 @@ export class TruckModel {
     if (state.distance < 260) this.#turnWheels();
 
     this.brake += ((state.braking ? 1 : 0) - this.brake) * Math.min(1, dt * 14);
+    // Smashed flat and leaning, with its lamps out
+    const { wrecked = 0 } = state;
+    const crush = wrecked ? Math.min(1, wrecked / 0.1) : 0;
+    this.parts.forEach((part, i) => {
+      part.scale.set(1 + 0.08 * crush, 1 - 0.55 * crush, 1);
+      part.rotation.z = crush * (i ? -0.09 : 0.14);
+    });
     const m = this.named;
-    const dark = state.darkness;
+    const dark = wrecked ? 0 : state.darkness;
     this.look.darkOutside.value = dark;
-    m.headLamp.emissiveIntensity = 0.8 + 5 * dark;
+    m.headLamp.emissiveIntensity = wrecked ? 0 : 0.8 + 5 * dark;
     m.tailLamp.emissiveIntensity = 0.1 + 0.45 * dark + 1.5 * this.brake;
     m.sideLamp.emissiveIntensity = 0.1 + 2.2 * dark;
     m.reflector.emissiveIntensity = 0.12 + 0.35 * dark;
