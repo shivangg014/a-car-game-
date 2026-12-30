@@ -116,8 +116,10 @@ export class Input {
       y ||= stick(pad.axes[1]) || down.has(PAD.DOWN) - down.has(PAD.UP);
       press ||= pressed.has(PAD.CROSS);
     }
-    x ||= this.keysDown.has('ArrowRight') - this.keysDown.has('ArrowLeft');
-    y ||= this.keysDown.has('ArrowDown') - this.keysDown.has('ArrowUp');
+    // Also counts a tap too short to still be held
+    const key = (code) => this.keysDown.has(code) || this.keyPressed(code);
+    x ||= key('ArrowRight') - key('ArrowLeft');
+    y ||= key('ArrowDown') - key('ArrowUp');
     if (x) y = 0;
     const direction = x || y ? `${x},${y}` : null;
     let move = null;

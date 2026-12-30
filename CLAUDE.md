@@ -3,7 +3,8 @@
 Two-player split-screen 3D racing game for the browser (Chrome on macOS).
 Three.js + Vite + plain JavaScript modules. No game engine or physics library. Models and sounds are made in code;
 textures and the day and sunset skies are CC0 photos in `public/` (sources in `public/CREDITS.md`).
-A 4 km hilly lap with two tunnels, trucks, solid trees, 8 flagged checkpoints, 3 times of day and 3-5 laps.
+A 4 km hilly lap with two tunnels, two muddy sections, trucks, solid trees, 8 flagged checkpoints, 3 times of day and 3-5 laps.
+Up to 6 AI rivals (3 difficulties) and a 45 m monster that attacks the road from lap 2.
 
 ## Run
 
@@ -24,8 +25,8 @@ A 4 km hilly lap with two tunnels, trucks, solid trees, 8 flagged checkpoints, 3
 | Pause / resume | Options | Esc | Esc |
 
 Menus: D-pad, left stick or arrow keys to move, Cross or Enter to choose. M mutes. Options also starts a new
-race from the results, after a short wait so a held nitro button can't skip them. Time of day, laps, graphics
-quality and volume are on the start screen (volume is on the pause screen too) and are remembered by the browser.
+race from the results, after a short wait so a held nitro button can't skip them. Time of day, laps,
+rivals, difficulty, monster, graphics quality and volume are on the start screen (volume is on the pause screen too) and are remembered by the browser.
 
 ## Files
 
@@ -42,6 +43,9 @@ Simulation (no rendering or browser code, so it runs in Node):
 - `src/obstacles.js`: everything solid that stands still
 - `src/trucks.js`: truck types, driving, lane changes, horn, collisions, safe reset places
 - `src/race.js`: countdown, checkpoints, split times, laps, positions, reset location, winner, race events
+- `src/mud.js`: where mud is and what it does to a car
+- `src/racingLine.js`, `src/rivals.js`: AI drivers: racing line, braking, overtaking, avoiding cars, trucks and the monster's attacks
+- `src/monster/monster.js`: the monster's behaviour: walking, choosing fair attacks that leave a way past, hits, near misses
 - `src/random.js`: repeatable random numbers
 
 Presentation (reads the simulation, never changes it):
@@ -59,6 +63,13 @@ Presentation (reads the simulation, never changes it):
 - `src/car/`: `carModel.js` assembles a car from `carBody.js` (shape curves in `SHAPE`), `carWheels.js`, `carSpoiler.js`,
   `carLights.js`, `carNitro.js`, `carMaterials.js`; `carDamage.js` dents it; `carGltf.js` loads `car.glb`; `geometryTools.js` helps
 - `src/particles.js`, `src/speedLines.js`: sparks and debris, nitro streaks
+- `src/effects.js`: mud, smoke, dust, fire and embers, moved entirely by the graphics card
+- `src/mudMesh.js`, `src/tyreTracks.js`: mud surface, tyre tracks in and after it
+- `src/nameTags.js`: rivals' names; `src/car/carLook.js`, `carLivery.js`, `carFar.js`: who drives what, and the light distant car
+- `src/monster/`: `monsterShape.js` (joints and rock), `monsterPose.js` (poses worked out each frame so hands land where
+  the simulation says), `lavaRock.js` (material), `monsterModel.js` (puts it together, or plays `monster.glb`), `monsterEffects.js`
+- `src/attackMarker.js`: red danger area, then cracked ground; `src/car/carWreck.js`: crushed car
+- `src/slowMotion.js`: draws one player's view from the recent past; the race itself never slows
 - `src/chaseCamera.js`: follow camera
 - `src/hud.js`, `src/minimap.js`: on-screen race information
 - `src/screens.js`: sound gate, start screen, pause and results dialog, moving through menus
@@ -92,6 +103,14 @@ Glue:
 - Trucks keep `trucks.minGap` apart along the lap whatever their lane. That is what stops them blocking the road.
 - After moving a checkpoint, run the tests: one checks that cutting across the grass never pays.
 
+- `simulation.cars` holds the cars racing now (0 and 1 are the players), `simulation.allCars` always all 8. Models exist for all 8.
+- The monster decides hits in the simulation from places on the road; its model follows. A new attack must leave a free
+  strip of road: `test/monster.test.js` drives past every attack at top speed in every zone.
+- `monster.takeEvents()` and `takeReturned()` are read once per frame in `main.js` and passed to view, sound and HUD.
+- Effects must depend only on their start values and `effects.time`, or slow motion breaks. Anything new that moves
+  must be added to the `SlowMotion` list in `view.js`.
+- Only the two players have a real headlight; rivals use road decals.
+
 ## Conventions
 
 - Metres, seconds, radians. Y is up; the ground is the XZ plane.
@@ -107,6 +126,12 @@ split into wheels automatically; wheel parts need "wheel", "tyre" or "rim" in th
 backwards, set `reversed` in `CONFIG.carModel.glb`, where the material names for paint and lamps are too.
 It gets the lights on the road, flames and damage, but not the code-built wing, nitro bottle or bumpers.
 
+## Using a downloaded monster
+
+Save it as `public/models/monster.glb` and reload. It is scaled to `CONFIG.monster.height` and should face +Z. Animations
+are found by name: idle, walk, roar, slam, sweep, grab. Each blow is taken to land half way through its clip. Hits still
+follow the red area, so clips whose hand lands elsewhere will look slightly off.
+
 ## Looks
 
 - Very bright pure red turns orange under ACES tone mapping. Brake lights therefore stay below about 2
@@ -120,10 +145,12 @@ All generated. To use a recording, drop a file into `public/sounds` under a name
 
 ## Known limits
 
+- A player hit by the monster returns at the last checkpoint, which can cost up to about 30 s.
+- Rivals still driving when both players finish get an estimated time, marked in the results.
 - Bushes and leaves are not solid; trunks, posts, barriers, walls and trucks are.
 - Browsers play no sound until a click or key press; a controller button alone may not count.
 - Controllers must report Chrome's "standard" layout. Others show a warning on the start screen.
 - In Chrome's full-screen mode, Esc leaves full screen before it can pause.
 - In development, `window.game` exposes the running game in the console.
 
-Not built yet, on purpose: more tracks, AI racing cars, online play.
+Not built yet, on purpose: more tracks, online play.

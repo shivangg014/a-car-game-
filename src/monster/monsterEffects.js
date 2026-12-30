@@ -29,6 +29,7 @@ export class MonsterEffects {
       const strength = amount * this.near(player, x, z, half);
       if (strength < 0.03) return [];
       view.cameras[player].addShake(strength * this.config.shake);
+      if (view.simulation.cars[player].destroyed) return []; // already has a long rumble of its own
       return [{ player, strength: Math.min(1, strength), ms }];
     });
     if (type === 'step') {
