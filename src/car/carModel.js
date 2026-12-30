@@ -70,7 +70,8 @@ export class CarModel {
 
   #useGlb({ body, wheels, lamps }) {
     this.materials = { ...this.materials, ...lamps };
-    this.#panel('body').add(body);
+    this.panels.body = body;
+    this.group.add(body);
     for (const { pivot, spinner, front } of wheels) {
       this.group.add(pivot);
       this.wheels.push({ pivot, spinner, front });

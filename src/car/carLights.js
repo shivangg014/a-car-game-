@@ -94,6 +94,9 @@ function lensTexture(cracked) {
 
 let lensMaps = null;
 
+// Textures that only appear after a crash, so the view can load them in advance.
+export const crashTextures = () => [lensMaps.cracked];
+
 export function createLightMaterials() {
   lensMaps ??= { clear: lensTexture(false), cracked: lensTexture(true) };
   const glow = (color) => new THREE.MeshStandardMaterial({ color: 0x050505, emissive: color, roughness: 0.3 });

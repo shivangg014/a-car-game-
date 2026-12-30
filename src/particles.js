@@ -70,6 +70,8 @@ export class Particles {
       new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.4, flatShading: true }), config.debrisPool,
     );
     this.debris.mesh.castShadow = true;
+    // Set up colours now: adding them during the first crash would rebuild the shader.
+    for (let i = 0; i < config.debrisPool; i++) this.debris.mesh.setColorAt(i, new THREE.Color(0x15171a));
   }
 
   // position: Vector3; away: direction off the obstacle; velocity: the car's { x, z }

@@ -55,7 +55,7 @@ export function prepareCarGlb(source, color, config) {
   root.add(source.clone(true));
   const box = new THREE.Box3().setFromObject(root);
   const size = box.getSize(new THREE.Vector3());
-  const turn = (size.x > size.z ? Math.PI / 2 : 0) + (config.glb.reversed ? Math.PI : 0);
+  const turn = (size.x > size.z ? -Math.PI / 2 : 0) + (config.glb.reversed ? Math.PI : 0);
   const scale = config.glb.length / Math.max(size.x, size.z);
   const centre = box.getCenter(new THREE.Vector3());
   const fix = new THREE.Matrix4().makeRotationY(turn)

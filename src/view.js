@@ -1,6 +1,7 @@
 // Draws the simulation: one scene, two cameras side by side.
 import * as THREE from 'three';
 import { prepareCarGlb } from './car/carGltf.js';
+import { crashTextures } from './car/carLights.js';
 import { CarModel } from './car/carModel.js';
 import { ChaseCamera } from './chaseCamera.js';
 import { createEnvironment } from './environment.js';
@@ -52,6 +53,21 @@ export class View {
     shadow.map = null;
     this.particles.amount = this.quality.particles;
     this.resize();
+    this.#prepareEffects();
+  }
+
+  // Draw one frame with every hidden effect switched on, so the graphics card has them
+  // ready and the first boost or crash causes no stutter.
+  #prepareEffects() {
+    const hidden = [];
+    this.scene.traverse((o) => { if (!o.visible) { o.visible = true; hidden.push(o); } });
+    crashTextures().forEach((texture) => this.renderer.initTexture(texture));
+    // Twice, with the bodywork re-sent in between, as happens after a dent.
+    for (let pass = 0; pass < 2; pass++) {
+      this.pipeline.render((i) => this.renderer.render(this.scene, this.cameras[i].camera));
+      this.models.forEach((m) => m.damage.upload());
+    }
+    for (const o of hidden) o.visible = false;
   }
 
   // Undo crash damage, for a new race.
