@@ -87,8 +87,8 @@ test('cars slow slightly uphill, gain a little downhill and never leave the grou
 test('a full 3-lap race finishes with sane results', () => {
   const sim = new Simulation();
   run(sim, 700, () => [
-    autopilot(sim.track, sim.cars[0], { lateral: -2 }),
-    autopilot(sim.track, sim.cars[1], { lateral: 2, pace: 0.9 }),
+    autopilot(sim.track, sim.cars[0], { lateral: -2, trucks: sim.trucks.list }),
+    autopilot(sim.track, sim.cars[1], { lateral: 2, pace: 0.9, trucks: sim.trucks.list }),
   ], () => sim.race.phase === 'finished');
   const { race } = sim;
   console.log('laps', race.players.map((p) => p.lapTimes.map((t) => t.toFixed(2))));
@@ -146,7 +146,7 @@ test('checkpoints: 8, passed in order, with split times and a warning when misse
   const events = [];
   run(sim, 105, () => {
     events.push(...race.takeEvents().filter((e) => e.player === 0));
-    return [autopilot(track, cars[0]), IDLE];
+    return [autopilot(track, cars[0], { trucks: sim.trucks.list }), IDLE];
   }, () => race.players[0].lapTimes.length === 1 && race.players[0].gatesPassed === 10);
   events.push(...race.takeEvents().filter((e) => e.player === 0));
   assert.deepEqual(events.map((e) => e.type), [...Array(8).fill('checkpoint'), 'lap', 'checkpoint']);
@@ -182,6 +182,110 @@ test('cutting across the grass between two checkpoints is never faster than the 
       }
     }
   }
+});
+
+test('trucks: right speed, spread out, in lane, never overlapping or blocking the road', () => {
+  const sim = new Simulation();
+  const { track, trucks } = sim;
+  const { count, minGap, laneOffset, startClear } = CONFIG.trucks;
+  assert.ok(count >= 4 && count <= 6);
+  assert.ok(new Set(trucks.list.map((t) => t.type)).size >= 2);
+  for (let restart = 0; restart < 20; restart++) {
+    sim.restart();
+    for (const t of trucks.list) assert.ok(Math.abs(track.delta(0, t.s)) > startClear * 0.95);
+  }
+  let laneChanges = 0;
+  let fastest = 0;
+  const half = track.halfWidth;
+  sim.cars.forEach((c) => c.placeAt({ x: 0, z: 0, heading: 0 })); // out of the way, on the grass
+  for (let n = 0; n < 240 / DT; n++) { // four minutes
+    trucks.step([], DT);
+    for (const t of trucks.list) {
+      if (t.signal && t.signalTime === 0) laneChanges++;
+      fastest = Math.max(fastest, t.speed);
+    }
+    if (n % 60) continue;
+    for (const t of trucks.list) {
+      assert.ok(Math.abs(t.lateral) <= laneOffset + 0.01);
+      for (const o of trucks.list) if (o !== t) assert.ok(Math.abs(track.delta(o.s, t.s)) > minGap * 0.6);
+      t.poses.forEach((p, i) => {
+        for (const end of [-0.5, 0.5]) for (const side of [-0.5, 0.5]) {
+          const part = t.parts[i];
+          const [sin, cos] = [Math.sin(p.heading), Math.cos(p.heading)];
+          const x = p.x + sin * end * part.length - cos * side * part.width;
+          const z = p.z + cos * end * part.length + sin * side * part.width;
+          assert.ok(Math.abs(track.nearest(x, z).lateral) < half, 'the whole truck stays on the road');
+        }
+      });
+    }
+  }
+  const share = fastest / CONFIG.car.topSpeed;
+  assert.ok(share >= 0.35 && share <= 0.4, `truck speed ${share}`);
+  assert.ok(laneChanges > 5, 'they do change lanes');
+});
+
+test('trucks: solid and heavy from every side at full nitro speed', () => {
+  const sim = new Simulation();
+  const { track, trucks } = sim;
+  const top = CONFIG.car.topSpeed * (1 + CONFIG.nitro.topSpeedBoost) * 1.05;
+  const truck = trucks.list[0];
+  const others = trucks.list.splice(1);
+  for (let degrees = 0; degrees < 360; degrees += 10) {
+    truck.place(600, 1);
+    truck.speed = 20;
+    const pose = truck.poses.at(-1);
+    const heading = pose.heading + (degrees * Math.PI) / 180;
+    const car = new CarPhysics();
+    const [sin, cos] = [Math.sin(heading), Math.cos(heading)];
+    car.placeAt({ x: pose.x - sin * 14, z: pose.z - cos * 14, heading });
+    car.vx = sin * top + Math.sin(pose.heading) * 20;
+    car.vz = cos * top + Math.cos(pose.heading) * 20;
+    let hit = null;
+    for (let t = 0; t < 0.6; t += DT) {
+      car.x += car.vx * DT;
+      car.z += car.vz * DT;
+      truck.move(DT);
+      hit = trucks.collide(car) ?? hit;
+      truck.poses.forEach((p, i) => { // no part of the car is ever deep inside the truck
+        const { length, width } = truck.parts[i];
+        const [dx, dz] = [car.x - p.x, car.z - p.z];
+        const along = Math.abs(dx * Math.sin(p.heading) + dz * Math.cos(p.heading));
+        const across = Math.abs(-dx * Math.cos(p.heading) + dz * Math.sin(p.heading));
+        assert.ok(along > length / 2 || across > width / 2, `car centre inside the truck at ${degrees} degrees`);
+      });
+    }
+    assert.ok(hit?.kind === 'truck');
+    assert.ok(truck.speed > 9 && truck.speed < 32, `truck barely moves: ${truck.speed}`);
+  }
+  trucks.list.push(...others);
+});
+
+test('trucks: a reset never puts a car on or right in front of one, and they stop for parked cars', () => {
+  const sim = new Simulation();
+  const { track, trucks, race } = sim;
+  skipCountdown(sim);
+  for (let s = 100; s < 3900; s += 25) {
+    race.players[0].gatesPassed = race.gates.findLastIndex((g) => g.s <= s);
+    race.players[0].reach = 1000;
+    sim.cars[0].placeAt(track.pointAt(s, 3));
+    sim.resetCar(0);
+    const at = track.nearest(sim.cars[0].x, sim.cars[0].z).s;
+    assert.ok(track.delta(at, s) > -14, 'never further on');
+    for (const t of trucks.list) {
+      const nose = track.delta(at, t.s);
+      assert.ok(nose < -90 || nose - t.length > 20, `truck ${nose.toFixed()} m from the car`);
+    }
+  }
+  // Park in front of a truck: it stops short, honks, then goes round.
+  const truck = trucks.list[0];
+  sim.cars[1].placeAt(track.pointAt(5, 3));
+  sim.cars[0].placeAt(track.pointAt(truck.s + 80, truck.lateral));
+  const from = truck.s;
+  let honked = false;
+  run(sim, 40, () => { honked ||= truck.honk; return [IDLE, IDLE]; });
+  assert.ok(honked);
+  assert.equal(sim.takeImpacts().filter((h) => h.kind === 'truck' && h.speed > 3).length, 0);
+  assert.ok(track.delta(from, truck.s) > 120, 'it got past');
 });
 
 test('wrong way warning appears', () => {

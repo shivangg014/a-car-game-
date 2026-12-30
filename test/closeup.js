@@ -26,10 +26,10 @@ export function step(frames = 1) {
 
 // Both cars drive themselves. extra(i) can override controls, e.g. { nitro: true }.
 export function drive(extra = () => ({})) {
-  const { track, cars } = game.simulation;
+  const { track, cars, trucks } = game.simulation;
   game.input.read = (device) => {
     const i = game.devices.indexOf(device);
-    const auto = autopilot(track, cars[i], { lateral: i ? 3 : -3, pace: i ? 0.93 : 1 });
+    const auto = autopilot(track, cars[i], { lateral: i ? 3 : -3, pace: i ? 0.93 : 1, trucks: trucks.list });
     return { ...auto, resetPressed: false, nitro: false, ...extra(i) };
   };
 }

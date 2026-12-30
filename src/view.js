@@ -13,6 +13,7 @@ import { createRoadside } from './roadside.js';
 import { RenderPipeline } from './renderPipeline.js';
 import { SpeedLines } from './speedLines.js';
 import { TimeOfDay } from './timeOfDay.js';
+import { TruckModel } from './truckModel.js';
 import { Forest } from './trees.js';
 import { createTrackMesh } from './trackMesh.js';
 import { createTunnelMeshes } from './tunnelMesh.js';
@@ -22,6 +23,25 @@ import { createWorldMaterials } from './worldMaterials.js';
 const lightState = ({ forwardSpeed, steerAngle, braking, reversing, nitro }) => ({
   forwardSpeed, steerAngle, braking, reversing, nitro,
 });
+
+// Is a truck part between a camera and the car it follows? Seen from above.
+function boxHides({ x, z, heading }, { length, width }, camera, car) {
+  const [sin, cos] = [Math.sin(heading), Math.cos(heading)];
+  const local = (p) => [(p.x - x) * sin + (p.z - z) * cos, -(p.x - x) * cos + (p.z - z) * sin];
+  const [a, b] = [local(camera), local(car)];
+  let [enter, leave] = [0, 1];
+  for (const [axis, half] of [[0, length / 2 + 0.7], [1, width / 2 + 0.5]]) {
+    const d = b[axis] - a[axis];
+    if (Math.abs(d) < 1e-6) {
+      if (Math.abs(a[axis]) > half) return false;
+      continue;
+    }
+    const [p, q] = [(-half - a[axis]) / d, (half - a[axis]) / d];
+    enter = Math.max(enter, Math.min(p, q));
+    leave = Math.min(leave, Math.max(p, q));
+  }
+  return enter < leave && enter < 0.85;
+}
 
 export class View {
   // images: from loadImages(). skies: { day, sunset } from loadSky(). carGlb: optional scene from loadCarGlb()
@@ -56,6 +76,13 @@ export class View {
     this.carIndoors = this.models.map((m) => {
       this.scene.add(m.group);
       return this.#shadeIndoors(m.group);
+    });
+    this.trucks = simulation.trucks.list.map((truck, i) => {
+      const model = new TruckModel(truck.type, i);
+      const indoor = this.indoors.createIndoor();
+      model.materials.forEach((m) => this.indoors.shadeObject(m, indoor));
+      this.scene.add(model.group);
+      return { truck, model, indoor, solid: simulation.cars.map(() => 1) }; // solid: 0-1 for each camera
     });
     this.cameras = simulation.cars.map(() => new ChaseCamera(config.camera, config.car.topSpeed, this.groundAt, (pose, position) => simulation.tunnels.keepCameraClear(pose, position)));
 
@@ -146,6 +173,35 @@ export class View {
     });
   }
 
+  #updateTrucks(alpha, dt) {
+    for (const entry of this.trucks) {
+      const { truck, model, indoor } = entry;
+      const poses = truck.poses.map((to, i) => {
+        const from = truck.previous[i];
+        const pose = {
+          x: from.x + (to.x - from.x) * alpha, z: from.z + (to.z - from.z) * alpha, heading: from.heading + (to.heading - from.heading) * alpha,
+        };
+        const reach = truck.parts[i].length * 0.35;
+        const [dx, dz] = [Math.sin(pose.heading) * reach, Math.cos(pose.heading) * reach];
+        const front = this.groundAt(pose.x + dx, pose.z + dz);
+        const rear = this.groundAt(pose.x - dx, pose.z - dz);
+        return { ...pose, y: (front + rear) / 2, pitch: -Math.atan2(front - rear, reach * 2) };
+      });
+      this.indoors.updateObject(indoor, poses[0].x, poses[0].z);
+      this.roadside.addLight(poses[0].x, poses[0].z, indoor.lampLight.value);
+      const near = Math.min(...this.poses.map((p) => Math.hypot(p.x - poses[0].x, p.z - poses[0].z)));
+      model.update(poses, {
+        speed: truck.speed, braking: truck.braking, signal: truck.signal,
+        darkness: Math.max(indoor.darkness, this.time.look.lampsNeeded), distance: near,
+      }, this.groundAt, dt);
+      this.cameras.forEach(({ camera }, i) => {
+        const hides = poses.some((pose, k) => boxHides(pose, truck.parts[k], camera.position, this.poses[i]));
+        const target = hides ? this.config.camera.truckInTheWay : 1;
+        entry.solid[i] += (target - entry.solid[i]) * (1 - Math.exp(-14 * dt));
+      });
+    }
+  }
+
   resize() {
     this.width = Math.max(2, window.innerWidth);
     this.height = Math.max(1, window.innerHeight);
@@ -191,6 +247,7 @@ export class View {
       this.speedLines[i].update(nitro.speedLines * boost, aspect, dt);
       return pose;
     });
+    this.#updateTrucks(alpha, dt);
     this.particles.update(dt);
     this.indoors.update(dt);
     this.tunnelMeshes.update();
@@ -199,6 +256,7 @@ export class View {
     this.markers.update(dt);
     this.poses.forEach((pose, i) => this.forest.updateView(i, pose));
     this.pipeline.render((i) => {
+      this.trucks.forEach(({ model, solid }) => { model.look.solid.value = solid[i]; });
       this.time.aimShadows(this.poses[i]);
       this.time.setHaze(this.carIndoors[i].darkness, this.config.tunnels); // only for the player inside
       this.renderer.render(this.scene, this.cameras[i].camera);

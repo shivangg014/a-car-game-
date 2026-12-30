@@ -6,6 +6,7 @@ import { Obstacles } from './obstacles.js';
 import { Race } from './race.js';
 import { Scenery } from './scenery.js';
 import { Track } from './track.js';
+import { Trucks } from './trucks.js';
 import { Tunnels } from './tunnels.js';
 
 export class Simulation {
@@ -19,6 +20,7 @@ export class Simulation {
     this.scenery.addObstacles(this.obstacles);
     this.cars = [new CarPhysics(config.car), new CarPhysics(config.car)];
     this.race = new Race(this.track, this.cars.length, config.race);
+    this.trucks = new Trucks(this.track, config.trucks, config.car);
     this.impacts = [];
     this.restart();
   }
@@ -27,6 +29,7 @@ export class Simulation {
   restart({ laps } = {}) {
     if (laps) this.race.config.laps = laps;
     this.race.reset();
+    this.trucks.restart();
     this.impacts = [];
     this.cars.forEach((car, i) => {
       car.placeAt(this.race.gridPosition(i));
@@ -36,7 +39,8 @@ export class Simulation {
 
   resetCar(i) {
     if (!this.race.canDrive(i)) return;
-    this.cars[i].placeAt(this.race.resetPosition(i, this.cars[i]));
+    const s = this.trucks.clearPlaceFor(this.race.resetDistance(i, this.cars[i]));
+    this.cars[i].placeAt(this.race.resetPose(i, s));
     this.race.carMoved(i);
   }
 
@@ -47,6 +51,7 @@ export class Simulation {
       const slope = track.slopeAt(car.x, car.z, car.heading);
       car.step(this.#controlsFor(i, controls[i]), !track.isOnRoad(car.x, car.z), dt, slope);
     });
+    if (race.phase !== 'countdown') this.trucks.step(cars, dt);
     // Finished cars are ghosts, so they can't block whoever is still racing.
     if (!race.isFinished(0) && !race.isFinished(1)) {
       const hit = collideCars(cars[0], cars[1]);
@@ -58,6 +63,9 @@ export class Simulation {
     cars.forEach((car, i) => {
       const fence = car.keepInside(track.bounds);
       if (fence) this.#reportImpact(i, { kind: 'barrier', ...fence });
+      const truck = this.trucks.collide(car);
+      if (truck) this.#reportImpact(i, truck);
+      // Walls come last, so a truck can never squeeze a car through one.
       const hit = this.obstacles.collide(car);
       if (hit) this.#reportImpact(i, hit);
     });

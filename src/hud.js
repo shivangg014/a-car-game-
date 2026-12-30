@@ -89,7 +89,7 @@ export class Hud {
       }
     });
     this.countdown.textContent = this.#countdownText(race);
-    this.minimap.draw(cars, race.gates, cars.map((_, i) => (race.isFinished(i) ? -1 : race.nextGateIndex(i))));
+    this.minimap.draw(cars, race.gates, cars.map((_, i) => (race.isFinished(i) ? -1 : race.nextGateIndex(i))), this.simulation.trucks.list);
   }
 
   #message(race, i, resetKey) {

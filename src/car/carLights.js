@@ -121,7 +121,7 @@ function poolTexture(draw) {
   });
 }
 
-const beamTexture = () => poolTexture((ctx, w, h) => {
+export const beamTexture = () => poolTexture((ctx, w, h) => {
   ctx.filter = 'blur(16px)';
   for (const side of [-1, 1]) { // a widening beam from each headlight; bottom = near the car
     const g = ctx.createLinearGradient(0, h, 0, 0);
@@ -140,7 +140,7 @@ const beamTexture = () => poolTexture((ctx, w, h) => {
   }
 });
 
-const roundTexture = () => poolTexture((ctx, w, h) => {
+export const roundTexture = () => poolTexture((ctx, w, h) => {
   const g = ctx.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
   g.addColorStop(0, '#fff');
   g.addColorStop(0.4, '#666');
@@ -150,7 +150,7 @@ const roundTexture = () => poolTexture((ctx, w, h) => {
   ctx.fillRect(0, 0, w, w);
 });
 
-function groundPool(texture, color, width, length, z, pieces = 1) {
+export function groundPool(texture, color, width, length, z, pieces = 1) {
   const mesh = new THREE.Mesh(
     new THREE.PlaneGeometry(width, length, pieces > 1 ? 2 : 1, pieces).rotateX(-Math.PI / 2).rotateY(Math.PI),
     new THREE.MeshBasicMaterial({ map: texture, color, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -30 }),
@@ -160,10 +160,21 @@ function groundPool(texture, color, width, length, z, pieces = 1) {
   return mesh;
 }
 
-const setPool = (mesh, amount) => {
+export const setPool = (mesh, amount) => {
   mesh.visible = amount > 0.005;
   mesh.material.color.copy(mesh.userData.color).multiplyScalar(amount);
 };
+
+// Lay a headlight beam over hills and dips. groundAt(x, z) gives the ground's height.
+export function drapeOverGround(beam, groundAt) {
+  const points = beam.geometry.attributes.position;
+  const p = new THREE.Vector3();
+  for (let i = 0; i < points.count; i++) {
+    p.fromBufferAttribute(points, i).setY(0).applyMatrix4(beam.matrixWorld);
+    points.setY(i, groundAt(p.x, p.z) - p.y + 0.03);
+  }
+  points.needsUpdate = true;
+}
 
 export class CarLights {
   constructor(parent, materials, config) {
@@ -192,17 +203,7 @@ export class CarLights {
     parent.add(this.spot, this.spot.target, this.beam, this.brakePool, this.reversePool, ...this.halos);
   }
 
-  // Lay the headlight beam over hills and dips. groundAt(x, z) gives the ground's height.
-  drape(groundAt) {
-    const points = this.beam.geometry.attributes.position;
-    const base = this.beam.matrixWorld;
-    const p = new THREE.Vector3();
-    for (let i = 0; i < points.count; i++) {
-      p.fromBufferAttribute(points, i).setY(0).applyMatrix4(base);
-      points.setY(i, groundAt(p.x, p.z) - p.y + 0.03);
-    }
-    points.needsUpdate = true;
-  }
+  drape(groundAt) { drapeOverGround(this.beam, groundAt); }
 
   // side: 'L' or 'R', the driver's left or right
   crack(side) {

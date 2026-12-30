@@ -29,7 +29,7 @@ export class Minimap {
   }
 
   // next: index of each player's next gate
-  draw(cars, gates, next) {
+  draw(cars, gates, next, trucks) {
     const { ctx } = this;
     ctx.clearRect(0, 0, ...this.size);
     ctx.lineJoin = 'round';
@@ -65,6 +65,16 @@ export class Minimap {
         ctx.stroke();
       });
     });
+
+    // Trucks: yellow squares
+    ctx.fillStyle = '#ffe14d';
+    ctx.strokeStyle = '#1a1405';
+    ctx.lineWidth = 1;
+    for (const { poses: [cab] } of trucks) {
+      const [x, y] = this.toMap(cab.x, cab.z);
+      ctx.fillRect(x - 3.5, y - 3.5, 7, 7);
+      ctx.strokeRect(x - 3.5, y - 3.5, 7, 7);
+    }
 
     ctx.strokeStyle = '#fff';
     ctx.lineWidth = 2;

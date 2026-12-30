@@ -94,9 +94,9 @@ export class Race {
     return lastGate.s + (since > -30 && since < furthest ? since : Math.max(1, furthest));
   }
 
-  resetPosition(i, car) {
-    const side = i === 0 ? -1 : 1;
-    return this.track.pointAt(this.resetDistance(i, car), side * this.config.gridSpacing);
+  // Standing at distance s, on the player's own side of the road
+  resetPose(i, s) {
+    return this.track.pointAt(s, (i === 0 ? -1 : 1) * this.config.gridSpacing);
   }
 
   // Call after a car is moved by hand so the jump is not read as driving through a gate.

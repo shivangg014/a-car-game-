@@ -133,6 +133,27 @@ export const CONFIG = {
     maxSlope: 0.08, // steepest road allowed (checked by the tests)
   },
 
+  trucks: {
+    count: 5, // 0 to 6
+    speed: 0.37, // share of the cars' top speed
+    laneOffset: 3.9, // distance of a lane's middle from the centre line
+    weight: 14, // in cars: higher = moves less when hit
+    acceleration: 1.6,
+    braking: 5,
+    cornerForce: 4.5, // sideways acceleration allowed in bends; lower = slower corners
+    minGap: 70, // trucks stay this far apart, so they never block both lanes
+    startClear: 420, // no truck this close to the start line when a race begins
+    laneChangeEvery: 26, // seconds between lane changes, on average
+    laneChangeSpeed: 1.6, // sideways speed
+    signalSeconds: 2.4, // indicator time before moving over
+    stopDistance: 13, // gap left to a stopped car
+    blockedPatience: 2.5, // seconds behind a stopped car before going round it
+    hornPause: 4, // shortest time between two blasts of the horn
+    resetBehind: 95, // a reset car is placed at least this far ahead of a truck
+    resetAhead: 25, // and this far behind one
+    randomSeed: 3,
+  },
+
   tunnels: {
     // from and to are places on the lap (0-1)
     places: [
@@ -166,6 +187,7 @@ export const CONFIG = {
   },
 
   camera: {
+    truckInTheWay: 0.16, // how solid a truck looks while it blocks the view of a player's car
     fov: 62, // field of view in degrees when standing still
     fovSpeedBoost: 14, // degrees added at top speed
     distance: 7.5, // distance behind the car
