@@ -1,0 +1,52 @@
+// Browser-console helpers for looking at the cars while developing. In the console:
+//   const c = await import('/test/closeup.js'); c.orbit(0, [3, 1.2, -5]); c.step(60);
+import { autopilot } from './autopilot.js';
+
+const { game } = window;
+const frame = Object.getPrototypeOf(game).frame.bind(game);
+let now = performance.now();
+
+// Stop the live loop so frames can be stepped by hand, and ignore tab-hidden pauses.
+export function takeOver() {
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+  now = performance.now() + 1000;
+  game.frame = () => {};
+}
+
+export function step(frames = 1) {
+  const start = performance.now();
+  const gl = game.view.renderer.getContext();
+  const pixel = new Uint8Array(4);
+  for (let i = 0; i < frames; i++) {
+    frame(now += 1000 / 60);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel); // wait for the GPU
+  }
+  return (performance.now() - start) / frames; // milliseconds per frame
+}
+
+// Both cars drive themselves. extra(i) can override controls, e.g. { nitro: true }.
+export function drive(extra = () => ({})) {
+  const { track, cars } = game.simulation;
+  game.input.read = (device) => {
+    const i = game.devices.indexOf(device);
+    const auto = autopilot(track, cars[i], { lateral: i ? 3 : -3, pace: i ? 0.93 : 1 });
+    return { ...auto, resetPressed: false, nitro: false, ...extra(i) };
+  };
+}
+
+// Fix a player's camera relative to a car: position and target as [right-to-left, up, forward].
+export function orbit(player, position, target = [0, 0.5, 0], fov = 35, car = player) {
+  const chase = game.view.cameras[player];
+  chase.update = (_, state, aspect) => {
+    const pose = game.view.poses?.[car] ?? game.simulation.cars[car];
+    const sin = Math.sin(pose.heading);
+    const cos = Math.cos(pose.heading);
+    const world = ([x, y, z]) => [pose.x + x * cos + z * sin, y, pose.z - x * sin + z * cos];
+    chase.camera.position.set(...world(position));
+    chase.camera.lookAt(...world(target));
+    Object.assign(chase.camera, { fov, aspect });
+    chase.camera.updateProjectionMatrix();
+  };
+}
+
+export function chase(player) { delete game.view.cameras[player].update; }

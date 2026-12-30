@@ -47,10 +47,16 @@ export function prepareCarGlb(source, color, config) {
   const body = new THREE.Group();
   const corners = new Map();
   const materials = new Map();
+  const lamps = {}; // materials that CarLights brightens and dims
   const ownMaterial = (m) => {
     if (!materials.has(m)) {
       const copy = m.clone();
       if (config.glb.paintMaterial.test(m.name)) copy.color.set(color);
+      for (const [lamp, { name, glow }] of Object.entries(config.glb.lamps)) {
+        if (!name.test(m.name) || !copy.emissive) continue;
+        copy.emissive.set(glow);
+        lamps[lamp] = copy;
+      }
       materials.set(m, copy);
     }
     return materials.get(m);
@@ -87,5 +93,5 @@ export function prepareCarGlb(source, color, config) {
   if (wheels.length !== 4) {
     console.warn(`car.glb: found ${wheels.length} separate wheels, not 4. Wheel parts need "wheel" in their names.`);
   }
-  return { body, wheels };
+  return { body, wheels, lamps };
 }

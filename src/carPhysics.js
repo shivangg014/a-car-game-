@@ -29,6 +29,8 @@ export class CarPhysics {
     this.steerAngle = 0; // front wheel angle, + = right
     this.grip = this.config.grip;
     this.forwardSpeed = 0;
+    this.braking = false; // for the brake and reverse lights
+    this.reversing = false;
     this.teleported = true; // tells the renderer not to blend from the old position
     this.savePrevious();
   }
@@ -56,6 +58,8 @@ export class CarPhysics {
     this.vx = sin * forward - cos * sideways;
     this.vz = cos * forward + sin * sideways;
     this.forwardSpeed = forward;
+    this.braking = (controls.brake > 0 && forward > 0.5) || controls.handbrake;
+    this.reversing = forward < -0.2;
 
     // Steering: less wheel angle at speed, and a cap on cornering force.
     const speedRatio = clamp(Math.abs(forward) / c.topSpeed, 0, 1) ** c.steerFalloff;

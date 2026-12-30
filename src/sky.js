@@ -76,5 +76,6 @@ export function createSky(scene, renderer, config) {
   reflected.add(skyMesh(config, true));
   const generator = new THREE.PMREMGenerator(renderer);
   scene.environment = generator.fromScene(reflected).texture;
+  scene.environmentIntensity = config.reflectionLight;
   generator.dispose();
 }

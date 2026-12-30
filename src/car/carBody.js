@@ -302,6 +302,8 @@ function addFrontDetails(parts, surface) {
     parts.add('frontBumper', 'carbon', surface.line(Z, 1, intake, { radius: 0.012, offset: 0.004, closed: true }));
   }
 
+  parts.add('frontBumper', 'gloss', surface.patch(Z, 1, quad([-0.62, 0.172], [0.62, 0.172], [0.66, 0.205], [-0.66, 0.205]), { nu: 50, nv: 5, offset: 0.006 }));
+
   // Carbon splitter: the nose outline pushed forward a little.
   const outline = [];
   for (let i = 0; i <= 24; i++) {

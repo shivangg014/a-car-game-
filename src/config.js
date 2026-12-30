@@ -105,11 +105,27 @@ export const CONFIG = {
     reflectionStrength: 1.15, // surroundings reflected in the paint
     glassTint: 0.62, // 0 = clear, 1 = black
     contactShadow: 0.75, // darkness of the soft shadow under the car
+    lights: {
+      headlightGlow: 6, // brightness of the lamps themselves
+      roadBeam: 0.5, // light on the road ahead
+      spotIntensity: 90, // light on cars and scenery ahead
+      tailGlow: 0.35, // tail lights when not braking
+      brakeGlow: 1.9, // tail lights when braking (much higher turns orange)
+      brakeHalo: 0.75, // red glow around them
+      reverseGlow: 5,
+      brakePool: 0.3, // red or white light on the road behind
+      response: 22, // how fast lamps switch on and off
+    },
     glb: {
       url: '/models/car.glb', // used instead of the built-in car if this file exists
       length: 4.4, // scale the model to this many metres
       reversed: false, // set true if the model drives backwards
       paintMaterial: /paint|body|carros/i, // materials with these names get the player colour
+      lamps: { // materials with these names light up when needed
+        headGlowL: { name: /head.?light|headlamp/i, glow: 0xdcebff },
+        tail: { name: /tail|brake.?light|rear.?light/i, glow: 0xff0a04 },
+        reverse: { name: /reverse/i, glow: 0xf4f8ff },
+      },
     },
   },
 
@@ -126,6 +142,7 @@ export const CONFIG = {
     sunColor: 0xffe2b8,
     sunIntensity: 4.2,
     ambientIntensity: 0.9,
+    reflectionLight: 1.25, // light from the sky reflected by the cars
     shadowReach: 75, // shadows are drawn this far around each player's view
     shadowSoftness: 2.5, // blur of shadow edges
   },

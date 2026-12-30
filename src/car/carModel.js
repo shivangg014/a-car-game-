@@ -2,7 +2,9 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { STEERING_WHEEL, buildBody, steeringWheelGeometry } from './carBody.js';
+import { CarLights, buildLights, createLightMaterials } from './carLights.js';
 import { createCarMaterials } from './carMaterials.js';
+import { buildSpoiler } from './carSpoiler.js';
 import { buildWheel } from './carWheels.js';
 import { contactShadowTexture } from '../textures.js';
 
@@ -10,7 +12,9 @@ let blueprint = null; // geometry is slow to build, so both cars start from the 
 
 function getBlueprint(config) {
   if (!blueprint) {
-    const { parts } = buildBody(config);
+    const { parts, surface } = buildBody(config);
+    buildLights(parts, surface);
+    buildSpoiler(parts, surface);
     blueprint = { parts: parts.finish(), wheel: buildWheel(config), steeringWheel: steeringWheelGeometry() };
   }
   return blueprint;
@@ -22,12 +26,13 @@ export class CarModel {
     this.config = config;
     this.player = player;
     this.group = new THREE.Group();
-    this.materials = createCarMaterials(player, config);
+    this.materials = { ...createCarMaterials(player, config), ...createLightMaterials() };
     this.wheels = []; // { pivot (steers), spinner (rolls), front }
     this.panels = {}; // body, frontBumper, ... each a Group whose meshes can be dented
 
     if (glb) this.#useGlb(glb);
     else this.#buildFromCode();
+    this.lights = new CarLights(this.group, this.materials, config.lights);
     this.group.add(this.#contactShadow());
   }
 
@@ -38,6 +43,7 @@ export class CarModel {
       if (wheel.front) wheel.pivot.rotation.y = -state.steerAngle;
     }
     if (this.steeringWheel) this.steeringWheel.rotation.z = state.steerAngle * 3;
+    this.lights.update(state, dt);
   }
 
   #buildFromCode() {
@@ -55,7 +61,8 @@ export class CarModel {
     this.group.add(holder);
   }
 
-  #useGlb({ body, wheels }) {
+  #useGlb({ body, wheels, lamps }) {
+    this.materials = { ...this.materials, ...lamps };
     this.#panel('body').add(body);
     for (const { pivot, spinner, front } of wheels) {
       this.group.add(pivot);
@@ -78,7 +85,7 @@ export class CarModel {
       geometry.setAttribute('wear', new THREE.BufferAttribute(new Float32Array(count), 1));
     }
     const mesh = new THREE.Mesh(geometry, this.materials[material]);
-    mesh.castShadow = !['glass', 'lining', 'black', 'cabin'].includes(material);
+    mesh.castShadow = !/^lens|Glow/.test(material) && !['glass', 'lining', 'black', 'cabin'].includes(material);
     mesh.receiveShadow = true;
     return mesh;
   }
