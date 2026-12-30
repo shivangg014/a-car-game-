@@ -1,2 +1,3 @@
 # a-car-game-
-my first github repo
+my first git repo
+author- shivang gupta
