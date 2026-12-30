@@ -106,26 +106,44 @@ export class CarPhysics {
     return speed;
   }
 
-  // Keep the car inside the map, bouncing gently off the edge.
+  // Keep the car inside the map, bouncing gently off the edge. Returns the hardest
+  // contact as { x, z, nx, nz, speed } with n pointing at the barrier, or null.
   keepInside({ minX, maxX, minZ, maxZ }) {
-    const r = this.config.collisionRadius + this.config.collisionOffset;
-    const bounce = -this.config.wallRestitution;
-    if (this.x < minX + r) { this.x = minX + r; if (this.vx < 0) this.vx *= bounce; }
-    if (this.x > maxX - r) { this.x = maxX - r; if (this.vx > 0) this.vx *= bounce; }
-    if (this.z < minZ + r) { this.z = minZ + r; if (this.vz < 0) this.vz *= bounce; }
-    if (this.z > maxZ - r) { this.z = maxZ - r; if (this.vz > 0) this.vz *= bounce; }
+    const { collisionRadius: r, collisionOffset: o, wallRestitution } = this.config;
+    // How far the car reaches sideways and lengthways, given the way it is pointing
+    const reachX = Math.abs(Math.sin(this.heading)) * o + r;
+    const reachZ = Math.abs(Math.cos(this.heading)) * o + r;
+    let hit = null;
+    const wall = (axis, v, limit, side) => {
+      if ((this[axis] - limit) * side <= 0) return;
+      this[axis] = limit;
+      const speed = this[v] * side;
+      if (speed <= 0) return;
+      this[v] *= -wallRestitution;
+      if (hit && hit.speed > speed) return;
+      const [nx, nz] = axis === 'x' ? [side, 0] : [0, side];
+      // The end of the car nearest the wall is the one touching it.
+      const touching = this.collisionCircles().sort((p, q) => q.x * nx + q.z * nz - p.x * nx - p.z * nz)[0];
+      hit = { x: touching.x + nx * r, z: touching.z + nz * r, nx, nz, speed };
+    };
+    wall('x', 'vx', minX + reachX, -1);
+    wall('x', 'vx', maxX - reachX, 1);
+    wall('z', 'vz', minZ + reachZ, -1);
+    wall('z', 'vz', maxZ - reachZ, 1);
+    return hit;
   }
 
-  // Centres of the two collision circles.
+  // Centres of the collision circles: front, middle and rear.
   collisionCircles() {
     const o = this.config.collisionOffset;
     const sin = Math.sin(this.heading) * o;
     const cos = Math.cos(this.heading) * o;
-    return [{ x: this.x + sin, z: this.z + cos }, { x: this.x - sin, z: this.z - cos }];
+    return [1, 0, -1].map((k) => ({ x: this.x + sin * k, z: this.z + cos * k }));
   }
 }
 
-// Push two overlapping cars apart and exchange momentum (equal masses).
+// Push two overlapping cars apart and exchange momentum (equal masses). Returns the
+// contact as { x, z, nx, nz, speed } with n pointing from a to b, or null.
 export function collideCars(a, b) {
   let deepest = null;
   for (const p of a.collisionCircles()) {
@@ -137,13 +155,13 @@ export function collideCars(a, b) {
       if (overlap > 0 && (!deepest || overlap > deepest.overlap)) {
         // Exactly on top of each other: pick any direction.
         const [nx, nz] = distance > 1e-6 ? [dx / distance, dz / distance] : [1, 0];
-        deepest = { overlap, nx, nz };
+        deepest = { overlap, nx, nz, x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 };
       }
     }
   }
-  if (!deepest) return false;
+  if (!deepest) return null;
 
-  const { overlap, nx, nz } = deepest;
+  const { overlap, nx, nz, x, z } = deepest;
   a.x -= (nx * overlap) / 2;
   a.z -= (nz * overlap) / 2;
   b.x += (nx * overlap) / 2;
@@ -157,5 +175,5 @@ export function collideCars(a, b) {
     b.vx += impulse * nx;
     b.vz += impulse * nz;
   }
-  return true;
+  return { x, z, nx, nz, speed: Math.max(0, closing) };
 }

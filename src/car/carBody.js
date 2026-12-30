@@ -382,13 +382,13 @@ function addUnderbody(parts, dims) {
 
 function addInterior(parts) {
   const box = (w, h, d, r, x, y, z, tilt = 0) => new RoundedBoxGeometry(w, h, d, 3, r).rotateX(tilt).translate(x, y, z);
-  parts.add('interior', 'cabin', box(1.5, 0.05, 1.9, 0.02, 0, 0.3, -0.15)); // floor
-  parts.add('interior', 'cabin', box(1.42, 0.2, 0.42, 0.07, 0, 0.74, 0.68, 0.12)); // dashboard
+  parts.add('interior', 'cabin', box(1.4, 0.05, 1.9, 0.02, 0, 0.3, -0.15)); // floor
+  parts.add('interior', 'cabin', box(1.36, 0.2, 0.42, 0.07, 0, 0.74, 0.68, 0.12)); // dashboard
   parts.add('interior', 'cabin', box(0.2, 0.26, 1.3, 0.05, 0, 0.44, -0.05)); // centre console
-  parts.add('interior', 'cabin', box(1.4, 0.5, 0.05, 0.02, 0, 0.58, -0.86)); // bulkhead
+  parts.add('interior', 'cabin', box(1.32, 0.5, 0.05, 0.02, 0, 0.58, -0.86)); // bulkhead
   parts.add('interior', 'cabin', box(1.1, 0.04, 0.8, 0.015, 0, 0.8, -1.25)); // engine cover
   for (let i = 0; i < 5; i++) parts.add('interior', 'gloss', box(0.8, 0.015, 0.07, 0.005, 0, 0.835, -1.0 - i * 0.12, 0.35));
-  parts.addBoth('interior', 'cabin', box(0.06, 0.45, 1.7, 0.02, 0.76, 0.55, -0.1)); // door cards
+  parts.addBoth('interior', 'cabin', box(0.06, 0.45, 1.7, 0.02, 0.69, 0.55, -0.1)); // door cards
   for (const x of [0.36, -0.36]) {
     parts.add('interior', 'seat', box(0.46, 0.16, 0.5, 0.06, x, 0.42, -0.12, -0.12));
     parts.add('interior', 'seat', box(0.44, 0.62, 0.14, 0.06, x, 0.7, -0.44, -0.24));

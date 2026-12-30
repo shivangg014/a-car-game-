@@ -42,19 +42,24 @@ class Game {
 
   openMenu() {
     this.state = 'menu';
-    this.simulation.restart();
+    this.#resetRace();
     this.dialog.hide();
     this.hud.setVisible(false);
     this.startScreen.show();
   }
 
   startRace() {
-    this.simulation.restart();
+    this.#resetRace();
     this.accumulator = 0;
     this.startScreen.hide();
     this.dialog.hide();
     this.hud.setVisible(true);
     this.state = 'racing';
+  }
+
+  #resetRace() {
+    this.simulation.restart();
+    this.view.repairCars();
   }
 
   pause() {
@@ -154,6 +159,10 @@ class Game {
     while (this.accumulator >= timestep) {
       this.simulation.step(controls, timestep);
       this.accumulator -= timestep;
+    }
+    for (const { car, severity } of this.view.showImpacts(this.simulation.takeImpacts())) {
+      this.input.rumble(this.devices[car], 0.3 + severity * 0.7, 0.4 + severity * 0.6, 120 + severity * 260);
+      this.nextRumble = performance.now() + 380; // let the crash be felt over the nitro
     }
     this.#rumble();
   }

@@ -172,3 +172,26 @@ test('nitro tanks are separate and refill on restart', () => {
   sim.restart();
   assert.equal(sim.cars[0].nitro.fuel, 1);
 });
+
+test('crashes are reported at the point of contact, and gentle contact is not', () => {
+  const sim = new Simulation();
+  skipCountdown(sim);
+  const [a, b] = sim.cars;
+  sim.takeImpacts();
+  a.placeAt({ x: 0, z: 0, heading: 0 });
+  b.placeAt({ x: 0, z: 4.6, heading: 0 });
+  a.vz = 20;
+  run(sim, 0.1, () => [IDLE, IDLE]);
+  const hits = sim.takeImpacts();
+  assert.deepEqual(hits.slice(0, 2).map((h) => h.car), [0, 1]);
+  assert.ok(hits[0].speed > 15 && hits[0].z > a.z + 1 && hits[0].nz > 0.9 && hits[1].nz < -0.9);
+
+  // Sideways against the fence the car's flank touches it, not its nose.
+  const { maxX } = sim.track.bounds;
+  a.placeAt({ x: maxX - 2, z: 0, heading: 0 });
+  a.vx = 10;
+  b.placeAt({ x: 0, z: 0, heading: 0 });
+  run(sim, 0.3, () => [IDLE, IDLE]);
+  const [wall] = sim.takeImpacts();
+  assert.ok(wall.car === 0 && Math.abs(wall.x - maxX) < 0.01 && wall.nx === 1);
+});

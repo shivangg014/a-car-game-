@@ -11,11 +11,13 @@ export class Simulation {
     this.track = new Track(config.track);
     this.cars = [new CarPhysics(config.car), new CarPhysics(config.car)];
     this.race = new Race(this.track, this.cars.length, config.race);
+    this.impacts = [];
     this.restart();
   }
 
   restart() {
     this.race.reset();
+    this.impacts = [];
     this.cars.forEach((car, i) => {
       car.placeAt(this.race.gridPosition(i));
       car.nitro.refill();
@@ -35,9 +37,30 @@ export class Simulation {
       car.step(this.#controlsFor(i, controls[i]), !track.isOnRoad(car.x, car.z), dt);
     });
     // Finished cars are ghosts, so they can't block whoever is still racing.
-    if (!race.isFinished(0) && !race.isFinished(1)) collideCars(cars[0], cars[1]);
-    cars.forEach((car) => car.keepInside(track.bounds));
+    if (!race.isFinished(0) && !race.isFinished(1)) {
+      const hit = collideCars(cars[0], cars[1]);
+      if (hit) {
+        this.#reportImpact(0, hit);
+        this.#reportImpact(1, { ...hit, nx: -hit.nx, nz: -hit.nz });
+      }
+    }
+    cars.forEach((car, i) => {
+      const hit = car.keepInside(track.bounds);
+      if (hit) this.#reportImpact(i, hit);
+    });
     race.step(cars, dt);
+  }
+
+  // Crashes since the last call, for effects: { car, x, z, nx, nz, speed }, with n
+  // pointing from the car at what it hit.
+  takeImpacts() {
+    const list = this.impacts;
+    this.impacts = [];
+    return list;
+  }
+
+  #reportImpact(car, hit) {
+    if (hit.speed > 1 && this.impacts.length < 32) this.impacts.push({ car, ...hit });
   }
 
   #controlsFor(i, controls) {

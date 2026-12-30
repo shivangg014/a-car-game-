@@ -103,7 +103,8 @@ function plateTexture(text) {
 
 // Adds metallic flakes and wear to the paint shader. `wear` (0-1 per vertex) comes from
 // damage.js: scratches expose primer and bare metal and dull the clear coat.
-function extendPaint(material, flakes, strength) {
+export function extendPaint(material, strength) {
+  const { flakes } = sharedTextures();
   material.onBeforeCompile = (shader) => {
     shader.uniforms.flakeMap = { value: flakes };
     shader.uniforms.flakeStrength = { value: strength };
@@ -125,25 +126,33 @@ function extendPaint(material, flakes, strength) {
         }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         if (vWear > 0.01) {
-          float fine = onBody(vec2(9.0, 0.35)).r;
-          float coarse = onBody(vec2(2.1, 0.12)).g;
-          float patchy = onBody(vec2(0.11)).b;
-          float lines = smoothstep(0.62, 0.8, fine * 0.55 + coarse * 0.55);
-          scuff = clamp(vWear * (lines * 1.5 + smoothstep(0.45, 0.9, patchy * 0.5 + vWear * 0.55) * 0.8), 0.0, 1.0);
+          float fine = onBody(vec2(1.5, 0.02)).r;
+          float coarse = onBody(vec2(0.45, 0.008)).g;
+          float patchy = onBody(vec2(0.13)).b;
+          float lines = smoothstep(0.66, 0.78, fine * 0.62 + coarse * 0.46);
+          scuff = clamp(vWear * (lines * 1.5 + smoothstep(0.6, 0.95, patchy * 0.55 + vWear * 0.6) * 0.6), 0.0, 1.0);
           vec3 exposed = mix(vec3(0.42), vec3(0.1), smoothstep(0.4, 0.7, coarse));
           diffuseColor.rgb = mix(diffuseColor.rgb, exposed, scuff * 0.85);
         }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.75, scuff);')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         normal = normalize(normal + (onBody(vec2(2.6)).rgb - 0.5) * flakeStrength);`)
-      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat *= 1.0 - scuff * 0.9;');
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+        #ifdef USE_CLEARCOAT
+          material.clearcoat *= 1.0 - scuff * 0.9;
+        #endif`);
   };
 }
 
-export function createCarMaterials(player, config) {
+function sharedTextures() {
   shared ??= {
     carbon: carbonTexture(), grille: grilleTexture(), brake: brakeTexture(), flakes: flakeTexture(),
   };
+  return shared;
+}
+
+export function createCarMaterials(player, config) {
+  sharedTextures();
   const Standard = THREE.MeshStandardMaterial;
   const Physical = THREE.MeshPhysicalMaterial;
 
@@ -151,7 +160,7 @@ export function createCarMaterials(player, config) {
     color: config.playerColors[player], metalness: config.paintMetalness, roughness: config.paintRoughness,
     clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: config.reflectionStrength,
   });
-  extendPaint(paint, shared.flakes, config.paintFlakes);
+  extendPaint(paint, config.paintFlakes);
 
   return {
     paint,

@@ -4,6 +4,7 @@ import { prepareCarGlb } from './car/carGltf.js';
 import { CarModel } from './car/carModel.js';
 import { ChaseCamera } from './chaseCamera.js';
 import { createEnvironment } from './environment.js';
+import { Particles } from './particles.js';
 import { RenderPipeline } from './renderPipeline.js';
 import { SpeedLines } from './speedLines.js';
 import { createTrackMesh } from './trackMesh.js';
@@ -29,6 +30,8 @@ export class View {
     this.models.forEach((m) => this.scene.add(m.group));
     this.cameras = simulation.cars.map(() => new ChaseCamera(config.camera, config.car.topSpeed));
 
+    this.particles = new Particles(this.scene, config.damage);
+
     // Each player's speed lines are on a layer only that player's camera can see.
     this.speedLines = this.cameras.map(({ camera }, i) => {
       camera.layers.enable(i + 1);
@@ -47,7 +50,32 @@ export class View {
     shadow.mapSize.setScalar(this.quality.shadowMapSize);
     shadow.map?.dispose();
     shadow.map = null;
+    this.particles.amount = this.quality.particles;
     this.resize();
+  }
+
+  // Undo crash damage, for a new race.
+  repairCars() {
+    this.models.forEach((m) => m.damage.reset());
+    this.particles.clear();
+  }
+
+  // Show crashes reported by the simulation. Returns [{ car, severity }] for those that
+  // were hard enough to matter.
+  showImpacts(impacts) {
+    const { damage, carModel } = this.config;
+    return impacts.flatMap(({ car: i, x, z, nx, nz, speed }) => {
+      const car = this.simulation.cars[i];
+      const sin = Math.sin(car.heading);
+      const cos = Math.cos(car.heading);
+      const toCar = (dx, dz) => ({ x: dx * cos - dz * sin, z: dx * sin + dz * cos });
+      const severity = this.models[i].damage.hit(toCar(x - car.x, z - car.z), toCar(nx, nz), speed);
+      if (!severity) return [];
+      const at = new THREE.Vector3(x, 0.35 + Math.random() * 0.25, z);
+      this.particles.burst(at, { x: -nx, z: -nz }, { x: car.vx, z: car.vz }, severity, carModel.playerColors[i]);
+      this.cameras[i].addShake(damage.cameraShake * severity);
+      return [{ car: i, severity }];
+    });
   }
 
   resize() {
@@ -83,6 +111,7 @@ export class View {
       this.speedLines[i].update(nitro.speedLines * boost, aspect, dt);
       return pose;
     });
+    this.particles.update(dt);
     this.pipeline.render((i) => {
       this.#aimShadows(this.poses[i]);
       this.renderer.render(this.scene, this.cameras[i].camera);

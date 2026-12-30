@@ -46,9 +46,9 @@ export const CONFIG = {
     // Grass
     grassTopSpeed: 20, // speed the car can hold on grass
     grassDeceleration: 20, // slowing on grass when above that speed
-    // Collisions (each car is two circles, front and rear)
+    // Collisions (each car is three circles: front, middle, rear)
     collisionRadius: 1.05, // radius of each circle
-    collisionOffset: 1.15, // distance of each circle from the car centre
+    collisionOffset: 1.15, // distance of the outer circles from the car centre
     bumpRestitution: 0.4, // car-to-car bounciness (0-1)
     wallRestitution: 0.3, // map edge bounciness (0-1)
   },
@@ -69,6 +69,26 @@ export const CONFIG = {
     speedLines: 0.3, // brightness of the streaks
     rumbleStrong: 0.25, // controller vibration, 0-1 (heavy motor)
     rumbleWeak: 0.6, // (light motor)
+  },
+
+  // Crash damage: looks only, never affects driving.
+  damage: {
+    minSpeed: 3.5, // hits slower than this (m/s) leave no mark
+    maxSpeed: 28, // hits this fast do the most damage
+    cooldown: 0.5, // seconds before the same car can be damaged again
+    maxTotal: 2.6, // limit on added-up damage (a hardest hit counts as 1)
+    dentRadius: 0.38, // metres of bodywork a hit affects
+    dentDepth: 0.075, // metres pushed in by the hardest hit
+    maxOffset: 0.085, // furthest any point can move, however many hits
+    maxWear: 0.7, // limit on scratches and scuffs (0-1)
+    crackLightAt: 0.55, // hit strength (0-1) that cracks a headlight
+    loosenBumperAt: 0.65, // hit strength that loosens a bumper
+    bumperTilt: 0.05, // radians a loose bumper hangs down
+    cameraShake: 0.2, // metres of shake from the hardest hit
+    sparkPool: 160, // most sparks alive at once
+    sparksPerHit: 55, // from the hardest hit
+    debrisPool: 48, // most debris pieces alive at once
+    debrisPerHit: 14,
   },
 
   track: {
@@ -175,19 +195,21 @@ export const CONFIG = {
       antialias: 0, // samples per pixel: 0, 2 or 4
       shadowMapSize: 1024,
       bloom: false,
+      particles: 0.4, // share of sparks and debris
     },
     high: {
       maxPixelRatio: 1.5,
       antialias: 4,
       shadowMapSize: 4096,
       bloom: true,
+      particles: 1,
     },
   },
 
   effects: {
     exposure: 1.0, // overall brightness
     bloomThreshold: 2.2, // only things brighter than this glow (sunlit white is about 1.2)
-    brightnessLimit: 7, // caps sun glints so they sparkle rather than flare
+    brightnessLimit: 5, // caps sun glints so they sparkle rather than flare
     bloomStrength: 0.22,
     bloomRadius: 0.35,
   },

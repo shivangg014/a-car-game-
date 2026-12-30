@@ -2,6 +2,26 @@
 // Put it at public/models/car.glb and reload; settings are CONFIG.carModel.glb.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { extendPaint } from './carMaterials.js';
+
+// Files may store numbers in compact forms; plain floats are needed for dents.
+function plainGeometry(source) {
+  const g = new THREE.BufferGeometry();
+  if (!source.attributes.normal) source.computeVertexNormals();
+  for (const [name, attribute] of Object.entries(source.attributes)) {
+    if (!['position', 'normal', 'uv'].includes(name)) continue;
+    const { count, itemSize } = attribute;
+    const out = new Float32Array(count * itemSize);
+    for (let i = 0; i < count; i++) {
+      for (let k = 0; k < itemSize; k++) out[i * itemSize + k] = attribute.getComponent(i, k);
+    }
+    g.setAttribute(name, new THREE.BufferAttribute(out, itemSize));
+  }
+  g.setAttribute('wear', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count), 1));
+  g.setIndex(source.index ? source.index.clone() : null);
+  for (const { start, count, materialIndex } of source.groups) g.addGroup(start, count, materialIndex);
+  return g;
+}
 
 const WHEEL = /wheel|tyre|tire|rim|hubcap|brake.?disc|rotor/i;
 const NOT_WHEEL = /steer|spare|arch|well/i;
@@ -51,7 +71,10 @@ export function prepareCarGlb(source, color, config) {
   const ownMaterial = (m) => {
     if (!materials.has(m)) {
       const copy = m.clone();
-      if (config.glb.paintMaterial.test(m.name)) copy.color.set(color);
+      if (config.glb.paintMaterial.test(m.name)) {
+        copy.color.set(color);
+        extendPaint(copy, config.paintFlakes); // flakes and scratches
+      }
       for (const [lamp, { name, glow }] of Object.entries(config.glb.lamps)) {
         if (!name.test(m.name) || !copy.emissive) continue;
         copy.emissive.set(glow);
@@ -63,7 +86,7 @@ export function prepareCarGlb(source, color, config) {
   };
   root.traverse((o) => {
     if (!o.isMesh) return;
-    const geometry = o.geometry.clone().applyMatrix4(fix.clone().multiply(o.matrixWorld));
+    const geometry = plainGeometry(o.geometry).applyMatrix4(fix.clone().multiply(o.matrixWorld));
     const material = Array.isArray(o.material) ? o.material.map(ownMaterial) : ownMaterial(o.material);
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = o.name;

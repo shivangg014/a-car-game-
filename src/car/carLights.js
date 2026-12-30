@@ -1,7 +1,7 @@
 // Headlights, tail lights and reverse lights: their shape, glow and light on the road.
 import * as THREE from 'three';
 import { quad } from './geometryTools.js';
-import { canvasTexture } from '../textures.js';
+import { canvasTexture, seededRandom } from '../textures.js';
 
 const X_IN = 0.45;
 const X_OUT = 0.8;
@@ -55,10 +55,50 @@ function buildRearLights(parts, surface) {
   }
 }
 
+// Clear glass, or glass with cracks spreading from a point. Swapping between the two
+// textures needs no new shader, so a crash causes no stutter.
+function lensTexture(cracked) {
+  return canvasTexture(256, 128, (ctx, w, h) => {
+    ctx.fillStyle = 'rgba(223,233,242,0.16)';
+    ctx.fillRect(0, 0, w, h);
+    if (!cracked) return;
+    const random = seededRandom(11);
+    const [cx, cy] = [w * 0.6, h * 0.45];
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+    for (let i = 0; i < 15; i++) {
+      let angle = (i / 15) * Math.PI * 2 + random() * 0.3;
+      let [x, y] = [cx, cy];
+      ctx.lineWidth = 1 + random() * 2;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      for (let k = 0; k < 6; k++) {
+        angle += (random() - 0.5) * 0.7;
+        x += Math.cos(angle) * 26;
+        y += Math.sin(angle) * 17;
+        ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    ctx.lineWidth = 1.2;
+    for (const r of [14, 30, 52]) {
+      ctx.beginPath();
+      for (let i = 0; i <= 11; i++) {
+        const a = (i / 11) * Math.PI * 2;
+        const d = r * (0.8 + random() * 0.4);
+        ctx.lineTo(cx + Math.cos(a) * d, cy + Math.sin(a) * d * 0.7);
+      }
+      ctx.stroke();
+    }
+  });
+}
+
+let lensMaps = null;
+
 export function createLightMaterials() {
+  lensMaps ??= { clear: lensTexture(false), cracked: lensTexture(true) };
   const glow = (color) => new THREE.MeshStandardMaterial({ color: 0x050505, emissive: color, roughness: 0.3 });
   const lens = () => new THREE.MeshPhysicalMaterial({
-    color: 0xdfe9f2, transparent: true, opacity: 0.16, roughness: 0.03, clearcoat: 1, clearcoatRoughness: 0.02, depthWrite: false,
+    map: lensMaps.clear, transparent: true, roughness: 0.03, clearcoat: 1, clearcoatRoughness: 0.02, depthWrite: false,
   });
   return {
     headGlowL: glow(0xdcebff), headGlowR: glow(0xdcebff), lensL: lens(), lensR: lens(),
@@ -127,7 +167,8 @@ export class CarLights {
     this.config = config;
     this.brake = 0;
     this.reverse = 0;
-    this.headlights = { L: 1, R: 1 }; // brightness of each side; damage lowers it
+    this.time = 0;
+    this.repair();
 
     // Lights up other cars and scenery ahead; the road itself uses the pool.
     this.spot = new THREE.SpotLight(0xe6f0ff, config.spotIntensity, 40, 0.42, 0.9, 1.6);
@@ -147,19 +188,40 @@ export class CarLights {
     parent.add(this.spot, this.spot.target, this.beam, this.brakePool, this.reversePool, ...this.halos);
   }
 
+  // side: 'L' or 'R', the driver's left or right
+  crack(side) {
+    this.cracked[side] = true;
+    if (this.materials[`lens${side}`]) this.materials[`lens${side}`].map = lensMaps.cracked;
+  }
+
+  repair() {
+    this.cracked = { L: false, R: false };
+    for (const lens of [this.materials.lensL, this.materials.lensR]) if (lens) lens.map = lensMaps.clear;
+  }
+
+  // Cracked lamps are dim and flicker now and then.
+  #brightness(side) {
+    if (!this.cracked[side]) return 1;
+    const flicker = Math.sin(this.time * 31) + Math.sin(this.time * 7.3) > 1.2;
+    return flicker ? 0.05 : 0.28;
+  }
+
   update({ braking, reversing }, dt) {
     const c = this.config;
+    this.time += dt;
+    const left = this.#brightness('L');
+    const right = this.#brightness('R');
     const blend = 1 - Math.exp(-c.response * dt);
     this.brake += ((braking ? 1 : 0) - this.brake) * blend;
     this.reverse += ((reversing ? 1 : 0) - this.reverse) * blend;
 
     const m = this.materials;
-    if (m.headGlowL) m.headGlowL.emissiveIntensity = c.headlightGlow * this.headlights.L;
-    if (m.headGlowR) m.headGlowR.emissiveIntensity = c.headlightGlow * this.headlights.R;
+    if (m.headGlowL) m.headGlowL.emissiveIntensity = c.headlightGlow * left;
+    if (m.headGlowR) m.headGlowR.emissiveIntensity = c.headlightGlow * right;
     if (m.tail) m.tail.emissiveIntensity = c.tailGlow + (c.brakeGlow - c.tailGlow) * this.brake;
     if (m.reverse) m.reverse.emissiveIntensity = c.reverseGlow * this.reverse;
 
-    const front = (this.headlights.L + this.headlights.R) / 2;
+    const front = (left + right) / 2;
     this.spot.intensity = c.spotIntensity * front;
     setPool(this.beam, c.roadBeam * front);
     for (const halo of this.halos) setPool(halo, c.brakeHalo * this.brake);

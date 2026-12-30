@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { STEERING_WHEEL, buildBody, steeringWheelGeometry } from './carBody.js';
+import { CarDamage } from './carDamage.js';
 import { CarLights, buildLights, createLightMaterials } from './carLights.js';
 import { createCarMaterials } from './carMaterials.js';
 import { ExhaustFlames, buildNitroBottle, createNitroMaterials } from './carNitro.js';
@@ -36,6 +37,7 @@ export class CarModel {
     else this.#buildFromCode();
     this.lights = new CarLights(this.group, this.materials, config.lights);
     this.flames = new ExhaustFlames(this.group, CONFIG.nitro);
+    this.damage = new CarDamage(this, CONFIG.damage, config);
     this.group.add(this.#contactShadow());
   }
 
@@ -47,6 +49,7 @@ export class CarModel {
     }
     if (this.steeringWheel) this.steeringWheel.rotation.z = state.steerAngle * 3;
     this.lights.update(state, dt);
+    this.damage.update(state.forwardSpeed, dt);
     this.flames.update(state.nitro.level, dt);
   }
 
