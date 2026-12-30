@@ -6,7 +6,9 @@ export const TREE_KINDS = ['oak', 'maple', 'birch', 'spruce'];
 
 export class Scenery {
   // markers: poles that must be kept clear, as [{ kind, x, z, radius }]
-  constructor(track, tunnels, config, markers, mud = null) {
+  // reserved(x, z, extra): places the monster needs
+  constructor(track, tunnels, config, markers, mud = null, reserved = () => false) {
+    this.reserved = reserved;
     this.mud = mud;
     this.markers = markers;
     this.track = track;
@@ -81,7 +83,7 @@ export class Scenery {
         const s = track.wrap(start + i * lampPostSpacing);
         const side = i % 2 ? 1 : -1;
         return { ...track.pointAt(s, side * (track.halfWidth + 2.4)), s, side };
-      }).filter(({ x, z }) => this.#clearOfMarkers(x, z)).filter(({ s }) => tunnels.depthAt(s) < -12 && Math.abs(track.delta(0, s)) > 12);
+      }).filter(({ x, z }) => this.#clearOfMarkers(x, z) && !this.reserved(x, z, 14)).filter(({ s }) => tunnels.depthAt(s) < -12 && Math.abs(track.delta(0, s)) > 12);
     });
   }
 
@@ -146,7 +148,7 @@ export class Scenery {
         const wood = noise2(x / 70 + 3, z / 70);
         const nearRoad = Math.max(0, 1 - fromRoad / 75);
         if (random() > 0.22 + wood * 0.75 + nearRoad * 0.4) continue;
-        if (tunnels.onBank(x, z, 3) || !signClear(x, z) || !free(x, z, gap)) continue;
+        if (tunnels.onBank(x, z, 3) || this.reserved(x, z) || !signClear(x, z) || !free(x, z, gap)) continue;
         list.push(make(x, z, wood));
       }
     };

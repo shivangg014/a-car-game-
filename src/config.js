@@ -59,6 +59,7 @@ export const CONFIG = {
     collisionRadius: 1.05, // radius of each circle
     collisionOffset: 1.15, // distance of the outer circles from the car centre
     bumpRestitution: 0.4, // car-to-car bounciness (0-1)
+    wreckFriction: 15, // how quickly a destroyed car slides to a stop
     wallRestitution: 0.3, // bounciness of walls, barriers and trees (0-1)
     wallFriction: 0.25, // speed lost scraping along them (0-1)
   },
@@ -176,6 +177,47 @@ export const CONFIG = {
     tagHeight: 0.026, // size of the names
     finishedSpeed: 26, // they drive on calmly after the finish
     randomSeed: 21,
+  },
+
+  monster: {
+    // Middles of its zones as places on the lap (0-1): start straight, before the second mud
+    // section, before the last checkpoint. It stands on the driver's left.
+    zones: [0.0974, 0.7158, 0.9131],
+    firstLap: 2, // it appears when the first car starts this lap
+    level: 'normal', // off, normal or brutal, unless changed on the start screen
+    levels: {
+      // warning: seconds between the red area and the blow. pause: least and most seconds
+      // between attacks. zones: how many it uses, and how many on the final lap.
+      // grab and sweep: share of these attacks; the rest are slams.
+      normal: { warning: 1.6, pause: [3.5, 6], zones: 2, finalZones: 3, grab: 0.1, sweep: 0.35 },
+      brutal: { warning: 1.25, pause: [2, 3.6], zones: 3, finalZones: 3, grab: 0.16, sweep: 0.38 },
+    },
+    final: { warning: 0.87, pause: 0.7 }, // times the above on the final lap
+    slam: { hand: 3.4, lateral: 3.9, planted: 0.55, recover: 1.3, nearMiss: 4.2 }, // hand: radius; lateral: from the middle of the road
+    // farFrom: a sweep over the far side starts here; nearTo: one over the near side ends here
+    sweep: { reach: 13, seconds: 0.95, thickness: 1.3, farFrom: 1.4, nearTo: 0.6, recover: 1.3 },
+    // escapeSeconds: nitro needed to get away. fuel: only cars with at least this much are chosen
+    grab: { warning: 1.2, escapeSeconds: 0.3, fuel: 0.3, squeeze: 0.35, liftSeconds: 0.9, height: 15, hold: 0.35, recover: 1.4 },
+    leaderBonus: 0.6, // the leader counts as attacked this much less often than it was
+    truckChance: 0.45, // of hitting a truck that comes past alone
+    truckWreckSeconds: 6, // the wreck stays this long, then the truck drives on elsewhere
+    nearMissNitro: 0.12, // share of a tank for a near miss
+    returnSeconds: 2.2, // a destroyed car comes back after this long...
+    protectSeconds: 3, // ...and can't be touched for this long
+    reach: 17, // metres along the road from where it stands
+    standBack: 21, // metres from the middle of the road
+    walkBack: 40, // and while walking from zone to zone
+    walkSpeed: 8.5,
+    stepSeconds: 1.35,
+    stepHeight: 3.4,
+    stance: 6.2, // each foot is this far from its middle
+    footRadius: 3.2,
+    turnRate: 0.8,
+    riseSeconds: 3.2,
+    roarSeconds: 2.4,
+    clearStand: 26, // no trees or lamp posts this close to where it stands
+    clearPath: 13, // or to where it walks
+    randomSeed: 77,
   },
 
   mud: {

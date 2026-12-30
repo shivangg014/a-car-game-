@@ -128,6 +128,18 @@ export class Race {
     return lastGate.s + (since > -70 && since < furthest ? since : Math.max(1, furthest));
   }
 
+  // Where a destroyed car comes back: the last checkpoint passed on this lap, or the start line
+  returnDistance(i) {
+    return this.gates[this.players[i].gatesPassed % this.gates.length].s + 2;
+  }
+
+  // Call after bringing it back. Laps, times and checkpoints stay as they are.
+  carReturned(i) {
+    this.carMoved(i);
+    this.players[i].reach = 0;
+    this.players[i].wrongWayTime = 0;
+  }
+
   // Standing at distance s, on the player's own side of the road
   resetPose(i, s) {
     return this.track.pointAt(s, (i % 2 ? 1 : -1) * this.config.gridSpacing);

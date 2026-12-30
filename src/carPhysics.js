@@ -19,9 +19,34 @@ export class CarPhysics {
     this.config = config;
     this.mudConfig = mudConfig;
     this.nitro = new Nitro(nitroConfig);
-    this.destroyed = 0; // seconds since it was wrecked, or 0
-    this.protection = 0; // seconds left in which nothing can touch it
+    this.repair();
     this.placeAt({ x: 0, z: 0, heading: 0 });
+  }
+
+  // As good as new
+  repair() {
+    this.destroyed = 0; // seconds since it was wrecked, or 0
+    this.wreckedBy = null; // 'slam', 'sweep' or 'grab'
+    this.held = false; // in the monster's hand
+    this.lift = 0; // height above the ground
+    this.fall = 0; // speed of falling
+    this.protection = 0; // seconds left in which nothing can touch it
+  }
+
+  // Sliding to a stop on its roof, or falling
+  slideAsWreck(dt) {
+    if (this.lift > 0) {
+      this.fall += 22 * dt;
+      this.lift = Math.max(0, this.lift - this.fall * dt);
+    }
+    const speed = Math.hypot(this.vx, this.vz);
+    const keep = speed ? Math.max(0, speed - this.config.wreckFriction * dt) / speed : 0;
+    this.vx *= keep;
+    this.vz *= keep;
+    this.x += this.vx * dt;
+    this.z += this.vz * dt;
+    this.forwardSpeed = this.vx * Math.sin(this.heading) + this.vz * Math.cos(this.heading);
+    this.braking = this.reversing = false;
   }
 
   // Put the car somewhere, standing still.

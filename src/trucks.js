@@ -38,6 +38,7 @@ class Truck {
     this.blockedTime = 0;
     this.honks = 0; // how often it has sounded its horn
     this.honkWait = 0;
+    this.wrecked = 0; // seconds since the monster smashed it, or 0
     this.poses = this.#poses();
     this.previous = this.poses;
   }
@@ -62,8 +63,14 @@ class Truck {
     });
   }
 
+  freshPoses() {
+    this.poses = null;
+    return this.#poses();
+  }
+
   move(dt) {
     this.previous = this.poses;
+    if (this.wrecked) return;
     this.s = this.track.wrap(this.s + this.speed * dt);
     const target = this.side * this.config.laneOffset;
     const moving = this.signal === 0 || this.signalTime > this.config.signalSeconds;
@@ -77,7 +84,8 @@ class Truck {
 }
 
 export class Trucks {
-  constructor(track, config, carConfig, mud = null) {
+  constructor(track, config, carConfig, mud = null, wreckSeconds = 6) {
+    this.wreckSeconds = wreckSeconds;
     this.track = track;
     this.mud = mud;
     this.config = config;
@@ -99,8 +107,47 @@ export class Trucks {
   }
 
   step(cars, dt) {
-    for (const truck of this.list) this.#drive(truck, cars, dt);
+    for (const truck of this.list) {
+      if (truck.wrecked) this.#rest(truck, cars, dt);
+      else this.#drive(truck, cars, dt);
+    }
     for (const truck of this.list) truck.move(dt);
+  }
+
+  wreck(truck) {
+    truck.wrecked = 1e-6;
+    truck.speed = 0;
+    truck.signal = 0;
+    truck.braking = false;
+  }
+
+  // A smashed truck lies there for a while. Then it starts again far from every car.
+  #rest(truck, cars, dt) {
+    truck.wrecked += dt;
+    if (truck.wrecked < this.wreckSeconds) return;
+    const { track, config: { minGap } } = this;
+    for (let k = 0; k < 40; k++) {
+      const s = track.wrap(truck.s + track.length * (0.3 + 0.4 * ((k * 0.618) % 1)));
+      const clear = this.list.every((o) => o === truck || Math.abs(track.delta(o.s, s)) > minGap + 20)
+        && cars.every((car) => { const d = track.delta(s, track.nearest(car.x, car.z).s); return d > 60 || d < -320; });
+      if (!clear) continue;
+      truck.place(s, truck.side);
+      truck.poses = truck.previous = truck.freshPoses();
+      truck.nextChange = 8;
+      return;
+    }
+  }
+
+  // Is a round thing at x, z touching the truck?
+  touches(truck, x, z, radius) {
+    return truck.poses.some((pose, i) => {
+      const { length, width } = truck.parts[i];
+      const [sin, cos] = [Math.sin(pose.heading), Math.cos(pose.heading)];
+      const [dx, dz] = [x - pose.x, z - pose.z];
+      const a = Math.max(0, Math.abs(dx * sin + dz * cos) - length / 2);
+      const r = Math.max(0, Math.abs(-dx * cos + dz * sin) - width / 2);
+      return Math.hypot(a, r) < radius;
+    });
   }
 
   #drive(truck, cars, dt) {

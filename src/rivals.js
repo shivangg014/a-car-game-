@@ -49,6 +49,11 @@ export class Rivals {
     ];
   }
 
+  // Call after a car was put somewhere else
+  placed(car) {
+    this.drivers.find((d) => d.car === car).placed();
+  }
+
   // What the driver of a car presses in this step
   controls(car, dt) {
     return this.drivers.find((d) => d.car === car).drive(dt);
@@ -155,6 +160,8 @@ class Driver {
   // Mostly on straights: only with a long fast stretch ahead and nobody in the way
   #useNitro(me, car, target, road) {
     const { nitro, config, mud } = car;
+    const grabbed = this.sim.dangers.find((d) => d.car === this.car);
+    if (grabbed && this.#notices(grabbed.noticed)) return grabbed.time < 1.3; // its only way out
     if (mud > 0.3 || this.mistake || this.skill.nitro <= 0) return false;
     if (this.follow < 200 || Math.abs(me.lateral) > this.sim.track.halfWidth) return false;
     if (!nitro.active && nitro.fuel < this.nitroFrom) return false;
@@ -177,6 +184,7 @@ class Driver {
     const limit = track.halfWidth - config.roadEdge;
     const horizon = clamp(speed * 1.9, 28, 105);
 
+    const dangers = sim.dangers.filter((d) => d.car === null); // not a hand after one car
     const others = [];
     for (const o of rivals.traffic) {
       if (o.i === this.car) continue;
@@ -211,7 +219,7 @@ class Driver {
         sum += depth * config.mudDislike * (0.6 + skill.cornering * 0.6);
       }
       if (this.block) sum += Math.abs(c - this.block.lateral) * 1.6;
-      for (const d of sim.dangers) sum += this.#danger(d, me, speed, c);
+      for (const d of dangers) sum += this.#danger(d, me, speed, c);
       if (mistake?.lateral !== undefined) sum += Math.abs(c - mistake.lateral) * 9;
       return sum;
     };
@@ -224,7 +232,7 @@ class Driver {
     if (mistake?.wide) best = mistake.lateral;
     this.wanted = best - ideal;
     this.follow = this.#followSpeed(me, others, best, speed);
-    for (const d of sim.dangers) this.follow = Math.min(this.follow, this.#dangerSpeed(d, me, speed, best));
+    for (const d of dangers) this.follow = Math.min(this.follow, this.#dangerSpeed(d, me, speed, best));
   }
 
   // Slow down for anything still in the way of the chosen place.
