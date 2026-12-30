@@ -18,7 +18,8 @@ export const CONFIG = {
     checkpoints: [0.12, 0.24, 0.34, 0.475, 0.622, 0.73, 0.838, 0.945],
     checkpointMargin: 1.8, // the flags stand this far off the road; pass between them
     messageSeconds: 2.6, // how long checkpoint messages stay on screen
-    gridDistance: 8, // how far behind the start line cars begin
+    gridDistance: 8, // how far behind the start line the first row stands
+    gridRow: 9, // distance between rows; the two players share the last one
     gridSpacing: 3, // sideways offset of each car from the centre line on the grid
     wrongWaySpeed: 3, // speed against the track direction that counts as wrong way
     wrongWayDelay: 1, // seconds of it before the warning shows
@@ -131,6 +132,47 @@ export const CONFIG = {
       { at: 0.955, height: 5, length: 210 },
     ],
     maxSlope: 0.08, // steepest road allowed (checked by the tests)
+  },
+
+  // Computer-driven cars. They use the same physics, top speed and nitro as the players.
+  rivals: {
+    choices: [0, 4, 5, 6], // offered on the start screen
+    count: 5, // unless changed there
+    difficulty: 'medium', // easy, medium or hard, unless changed there
+    difficulties: {
+      // cornering: share of the grip they use in bends. braking: how late they dare to brake.
+      // reaction: seconds between decisions. mistakes: chance per corner. nitro: how eagerly
+      // they use it. dodging: chance of noticing a monster attack.
+      easy: { cornering: 0.22, braking: 0.42, reaction: 0.34, mistakes: 0.13, nitro: 0.25, dodging: 0.7 },
+      medium: { cornering: 0.42, braking: 0.58, reaction: 0.22, mistakes: 0.075, nitro: 0.6, dodging: 0.82 },
+      hard: { cornering: 0.84, braking: 0.76, reaction: 0.12, mistakes: 0.03, nitro: 1, dodging: 0.93 },
+    },
+    styles: {
+      // risk: closeness of passes. defence: chance of blocking. mistakes: times the chance
+      // above. cornering: times the cornering above. care: times the chance to dodge.
+      aggressive: { risk: 1.6, defence: 0.45, mistakes: 1.1, cornering: 1.01, care: 0.95 },
+      defensive: { risk: 0.9, defence: 0.95, mistakes: 0.8, cornering: 0.98, care: 1 },
+      smooth: { risk: 1, defence: 0.35, mistakes: 0.35, cornering: 1, care: 1.05 },
+      wild: { risk: 1.8, defence: 0.5, mistakes: 2.6, cornering: 1.05, care: 0.85 },
+    },
+    // Looks: wing and stripe can be left out; rims: colour of the wheels
+    drivers: [
+      { name: 'Blaze', number: 27, color: 0xd44a02, style: 'aggressive', stripe: 0x101114, rims: 0x1b1c1f },
+      { name: 'Ivy', number: 8, color: 0x0c6b33, style: 'smooth', stripe: 0xe8e2c8, rims: 0xb08d3c },
+      { name: 'Rook', number: 66, color: 0x25282d, style: 'defensive', stripe: 0xb8bdc4, wing: false, rims: 0x9aa0a8 },
+      { name: 'Comet', number: 5, color: 0xd6a300, style: 'wild', stripe: 0x15171a, rims: 0x1b1c1f },
+      { name: 'Nova', number: 91, color: 0x5a1790, style: 'aggressive', stripe: 0xe04fb0, rims: 0xc9ced6 },
+      { name: 'Frost', number: 14, color: 0xc9d3dc, style: 'defensive', stripe: 0x1583b8, wing: false, rims: 0x3d4148 },
+    ],
+    roadEdge: 1.7, // they keep the middle of the car this far from the edge of the road
+    passGap: 0.75, // room wanted beside another car when passing
+    crossSpeed: 5.2, // sideways speed when changing place on the road
+    mudDislike: 9, // higher = more willing to queue for the dry strip
+    blockPause: 9, // seconds before the same driver may block again
+    pressure: 1.8, // mistakes are this many times likelier with a car close behind
+    stuckSeconds: 4, // put back on the track after this long without progress
+    finishedSpeed: 26, // they drive on calmly after the finish
+    randomSeed: 21,
   },
 
   mud: {

@@ -19,6 +19,8 @@ export class CarPhysics {
     this.config = config;
     this.mudConfig = mudConfig;
     this.nitro = new Nitro(nitroConfig);
+    this.destroyed = 0; // seconds since it was wrecked, or 0
+    this.protection = 0; // seconds left in which nothing can touch it
     this.placeAt({ x: 0, z: 0, heading: 0 });
   }
 
@@ -42,6 +44,9 @@ export class CarPhysics {
     this.teleported = true; // tells the renderer not to blend from the old position
     this.savePrevious();
   }
+
+  // Other vehicles pass straight through it
+  get ghost() { return this.protection > 0; }
 
   // Remember the pose before a step so rendering can interpolate.
   savePrevious() {

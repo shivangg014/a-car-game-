@@ -1,8 +1,11 @@
 // Race rules: countdown, checkpoints, laps, positions, results.
 // Reads car positions only; never moves cars itself.
 
+const MARK = 10; // metres between the places where passing times are noted
+
 export class Race {
-  constructor(track, playerCount, config) {
+  // Cars 0 and 1 belong to the players, the rest are rivals.
+  constructor(track, config) {
     this.track = track;
     this.config = { ...config }; // laps can be changed from the start screen
     // Gate 0 is the start/finish line, the others are the checkpoints.
@@ -11,16 +14,15 @@ export class Race {
       gate.gap = track.wrap(this.gates[(i + 1) % this.gates.length].s - gate.s);
     });
     this.gateHalfWidth = track.halfWidth + config.checkpointMargin;
-    this.playerCount = playerCount;
-    this.reset();
+    this.reset(2);
   }
 
-  reset() {
+  reset(carCount = this.players.length) {
     this.events = [];
     this.phase = 'countdown'; // countdown -> racing -> finished
     this.countdown = this.config.countdownSeconds;
     this.time = 0; // seconds since GO
-    this.players = Array.from({ length: this.playerCount }, (_, i) => ({
+    this.players = Array.from({ length: carCount }, (_, i) => ({
       gatesPassed: 0,
       lapStart: 0,
       lapTimes: [],
@@ -33,6 +35,7 @@ export class Race {
       reach: 0, // furthest driven since the last gate, without jumps across the grass
       splits: [], // times at the checkpoints of this lap
       bestSplits: [],
+      passed: [], // when each place of the race was passed, for time gaps
       lastX: null,
       lastZ: null,
     }));
@@ -73,15 +76,46 @@ export class Race {
     return list;
   }
 
-  // Index of the winner, or null for an exact tie.
+  // The winning car, or null for an exact tie.
   winner() {
-    const [a, b] = this.players.map((p) => p.finishTime);
-    return a === b ? null : a < b ? 0 : 1;
+    const [a, b] = this.results();
+    return a.time === b?.time ? null : a.car;
   }
 
+  // Everyone in finishing order: { car, time, estimated, bestLap }. Cars still driving get
+  // a time worked out from their average speed so far.
+  results() {
+    const total = this.config.laps * this.track.length;
+    return this.players.map((p, car) => {
+      if (p.finishTime !== null) return { car, time: p.finishTime, estimated: false, bestLap: this.bestLap(car) };
+      const average = Math.max(8, p.distance / Math.max(this.time, 1));
+      return { car, time: this.time + (total - p.distance) / average, estimated: true, bestLap: this.bestLap(car) };
+    }).sort((a, b) => a.time - b.time);
+  }
+
+  // Seconds to the car ahead and behind: { ahead: { car, seconds }, behind } or null for each
+  gaps(i) {
+    const me = this.players[i];
+    const find = (position) => this.players.findIndex((p) => p.position === position);
+    const between = (front, back) => {
+      const [a, b] = [this.players[front], this.players[back]];
+      if (a.finishTime !== null && b.finishTime !== null) return b.finishTime - a.finishTime;
+      const then = a.passed[Math.floor(b.distance / MARK)];
+      return then === undefined ? Math.max(0, a.distance - b.distance) / 40 : Math.max(0, this.time - then);
+    };
+    const [front, back] = [find(me.position - 1), find(me.position + 1)];
+    return {
+      ahead: front < 0 ? null : { car: front, seconds: between(front, i) },
+      behind: back < 0 ? null : { car: back, seconds: between(i, back) },
+    };
+  }
+
+  // Rows of two. Rivals stand in front; the players are side by side in the last row.
   gridPosition(i) {
-    const side = i === 0 ? -1 : 1;
-    return this.track.pointAt(-this.config.gridDistance, side * this.config.gridSpacing);
+    const { gridDistance, gridRow, gridSpacing } = this.config;
+    const rows = Math.ceil((this.players.length - 2) / 2);
+    const row = i < 2 ? rows : Math.floor((i - 2) / 2);
+    return this.track.pointAt(-gridDistance - row * gridRow, (i % 2 ? 1 : -1) * gridSpacing);
   }
 
   // Where a reset puts the car, as a distance along the lap: the nearest point on the
@@ -91,12 +125,12 @@ export class Race {
     const lastGate = this.gates[player.gatesPassed % this.gates.length];
     const since = this.track.delta(lastGate.s, this.track.nearest(car.x, car.z).s);
     const furthest = Math.min(player.reach, lastGate.gap - 12);
-    return lastGate.s + (since > -30 && since < furthest ? since : Math.max(1, furthest));
+    return lastGate.s + (since > -70 && since < furthest ? since : Math.max(1, furthest));
   }
 
   // Standing at distance s, on the player's own side of the road
   resetPose(i, s) {
-    return this.track.pointAt(s, (i === 0 ? -1 : 1) * this.config.gridSpacing);
+    return this.track.pointAt(s, (i % 2 ? 1 : -1) * this.config.gridSpacing);
   }
 
   // Call after a car is moved by hand so the jump is not read as driving through a gate.
@@ -118,7 +152,8 @@ export class Race {
       if (!this.isFinished(i)) this.#trackProgress(i, car, dt);
     });
     this.#updatePositions();
-    if (this.players.every((p) => p.finishTime !== null)) this.phase = 'finished';
+    // Over when both players are home; rivals still driving are given an estimated time.
+    if (this.isFinished(0) && this.isFinished(1)) this.phase = 'finished';
   }
 
   #trackProgress(i, car, dt) {
@@ -180,6 +215,7 @@ export class Race {
     if (sinceGate > player.reach && sinceGate - player.reach < 3) player.reach = sinceGate;
     const lapsDone = Math.floor(player.gatesPassed / this.gates.length);
     player.distance = lapsDone * this.track.length + last.s + Math.min(sinceGate, last.gap);
+    if (player.distance > 0) player.passed[Math.floor(player.distance / MARK)] = this.time;
     const missed = sinceGate > last.gap + this.config.missedGateDistance;
     if (missed && !player.missedGate) this.events.push({ type: 'missed', player: i, number: this.nextGateIndex(i) });
     player.missedGate = missed;
