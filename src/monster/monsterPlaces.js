@@ -12,7 +12,7 @@ export function monsterPlaces(track, { zones }) {
 }
 
 // Tells the scenery what to keep free. (x, z, extra): is this spot needed? .road(s): is this
-// part of the roadside needed?
+// part of the roadside needed? .feet(x, z): is it where the monster stands?
 export function monsterNeeds(track, config) {
   const places = monsterPlaces(track, config);
   const { attackRange, clearSide, clearBehind } = config;
@@ -24,6 +24,7 @@ export function monsterNeeds(track, config) {
     return (before > -clearBehind - extra && before < attackRange + 6 + extra && side < clearSide)
       || (Math.abs(before - config.rocks.behind * -1) < 6 && side < config.rocks.reach);
   });
+  needs.feet = (x, z) => places.some(({ stand }) => Math.hypot(x - stand.x, z - stand.z) < 18);
   needs.road = (at) => places.some(({ s }) => { const before = track.delta(at, s); return before > -clearBehind && before < attackRange + 4; });
   return needs;
 }

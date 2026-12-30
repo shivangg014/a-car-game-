@@ -7,7 +7,7 @@ export const TREE_KINDS = ['oak', 'maple', 'birch', 'spruce'];
 export class Scenery {
   // markers: poles that must be kept clear, as [{ kind, x, z, radius }]
   // reserved: places the monster needs, from monsterNeeds()
-  constructor(track, tunnels, config, markers, mud = null, reserved = Object.assign(() => false, { road: () => false })) {
+  constructor(track, tunnels, config, markers, mud = null, reserved = Object.assign(() => false, { road: () => false, feet: () => false })) {
     this.reserved = reserved;
     this.mud = mud;
     this.markers = markers;
@@ -98,7 +98,7 @@ export class Scenery {
     const signs = [];
     const add = (kind, s, lateral, width, arrow) => {
       const p = track.pointAt(s, lateral);
-      if (!this.#clearOfMarkers(p.x, p.z) || this.reserved(p.x, p.z)) return;
+      if (!this.#clearOfMarkers(p.x, p.z) || this.reserved.feet(p.x, p.z)) return;
       const reach = width > 1.2 ? [-width * 0.36, width * 0.36] : [0];
       const posts = reach.map((d) => ({ x: p.x - Math.cos(p.heading) * d, z: p.z + Math.sin(p.heading) * d }));
       signs.push({ kind, ...p, posts, width, arrow });

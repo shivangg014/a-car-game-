@@ -114,7 +114,7 @@ export function summon(zone = 0) {
   const { monster } = simulation;
   const { stand, heading } = monster.places[zone];
   monster.level ??= monster.config.levels.normal;
-  Object.assign(monster, { state: 'idle', time: 9, attack: null, zone, wait: 1e9, stay: 1e9, air: 0, x: stand.x, z: stand.z, heading });
+  Object.assign(monster, { state: 'idle', time: 9, attack: null, zone, wait: 1e9, stay: 1e9, visited: false, waited: -1e9, air: 0, x: stand.x, z: stand.z, heading });
   for (const foot of monster.feet) Object.assign(foot, simulation.track.pointAt(monster.place.s, foot.side * (monster.gapHalf + monster.config.footRadius)), { lift: 0 });
   return monster.place.s;
 }

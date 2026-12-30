@@ -13,7 +13,7 @@ export function stage(sim, zone, { rivals = 0, level = 'normal', kind = null, di
   sim.race.time = 20;
   const { monster } = sim;
   const { stand, heading } = monster.places[zone];
-  Object.assign(monster, { state: 'idle', zone, x: stand.x, z: stand.z, heading, wait: 1e9, stay: 1e9, air: 0 });
+  Object.assign(monster, { state: 'idle', zone, x: stand.x, z: stand.z, heading, wait: 1e9, stay: 1e9, visited: false, waited: 0, air: 0 });
   monster.feet = monster.feet.map((f) => ({ ...f, ...sim.track.pointAt(monster.place.s, f.side * (monster.gapHalf + monster.config.footRadius)) }));
   if (kind) monster.level = { ...monster.level, attacks: { [kind]: 1 } };
   return monster;

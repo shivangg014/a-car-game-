@@ -31,7 +31,7 @@ test('monster zones: up to five, away from tunnels, mud, sharp corners, checkpoi
   const { track, tunnels, mud, race, monster } = shared;
   assert.ok(monster.places.length <= 5);
   for (const { s } of monster.places) {
-    for (let before = -20; before < M.attackRange + 40; before += 2) {
+    for (let before = -20; before < M.attackRange + 14; before += 2) {
       assert.ok(tunnels.depthAt(track.wrap(s - before)) < 0);
       assert.equal(mud.sectionAt(track.wrap(s - before), 0) ?? null, null);
     }

@@ -183,16 +183,18 @@ export const CONFIG = {
     level: 'normal', // off, normal or brutal, unless changed on the start screen
     // Places on the lap (0-1) where it can stand over the road: no tunnels, mud, sharp corners,
     // start line, or checkpoint within its reach.
-    zones: [0.0582, 0.688, 0.8043, 0.9081, 0.1379],
+    zones: [0.0582, 0.688, 0.4338, 0.9081, 0.1379],
     firstSeconds: 15, // it never appears earlier than this in a race
     levels: {
       // warning: seconds the road glows before a blow. pause: least and most seconds between
       // attacks. openShare: times the moment after an attack in which its hands are stuck.
-      // stay: seconds in one zone. away: seconds before it drops in elsewhere. zones: how many
+      // stay: seconds in one zone after the first car comes near. away: seconds before it drops in elsewhere. zones: how many
       // it uses. attacks: how often it uses each kind, compared with the others.
-      normal: { warning: 1.3, pause: [1.75, 3], openShare: 1, stay: [14, 22], away: [2, 5], zones: 5, attacks: { slam: 1, sweep: 1, breath: 0.8 } },
-      brutal: { warning: 1.05, pause: [1, 1.8], openShare: 0.75, stay: [18, 28], away: [1, 3], zones: 5, attacks: { slam: 1, sweep: 1, breath: 1 } },
+      normal: { warning: 1.3, pause: [1.75, 3], openShare: 1, stay: [8, 13], away: [1, 2.5], zones: 5, attacks: { slam: 1, sweep: 1, breath: 0.8 } },
+      brutal: { warning: 1.05, pause: [1, 1.8], openShare: 0.75, stay: [10, 16], away: [0.5, 2], zones: 5, attacks: { slam: 1, sweep: 1, breath: 1 } },
     },
+    waitLongest: 60, // seconds it waits in a zone where nobody comes
+    moveOnAfter: 450, // with no car within this many metres it soon leaves for another zone
     finalPause: 0.7, // times the pause on the final lap
     legGap: 0.55, // share of the road left free between its legs
     attackRange: 36, // metres in front of it that every attack covers

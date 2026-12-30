@@ -159,6 +159,8 @@ export class Monster {
     this.air = config.dropHeight;
     this.wait = 0.2;
     this.stay = mix(...level.stay, this.random());
+    this.visited = false; // has anyone come by yet?
+    this.waited = 0;
     this.under.fill(0);
     this.appearances += 1;
     this.#go('dropping');
@@ -168,10 +170,14 @@ export class Monster {
   #idle(dt) {
     const { config } = this;
     this.wait -= dt;
-    this.stay -= dt;
     if (this.#kickTruck(dt)) return;
     if (this.#stomp()) return;
     const seen = this.#seen();
+    // It waits for someone to come, and moves on once they are through and nobody else is near.
+    this.visited ||= seen.some((c) => c.before > 0 && c.before < 150);
+    this.waited += dt;
+    if (this.visited) this.stay -= dt * (seen.some((c) => c.before > -30 && c.before < config.moveOnAfter) ? 1 : 8);
+    else if (this.waited > config.waitLongest) this.stay = -1;
     if (this.stay < 0 && this.#seen(this.place, true).every((c) => c.before < -config.clearBehindDrop || c.before > config.clearAhead * 0.6)) {
       this.#go('leaping');
       return;
@@ -224,10 +230,11 @@ export class Monster {
     const { config: { stretch }, level: { warning } } = this;
     const { track, trucks } = this.sim;
     const running = seen.filter((c) => !c.car.destroyed && !c.car.ghost && c.before > 0 && !this.canWait(c)).sort((a, b) => a.before - b.before);
-    // Two cars fit through side by side, but only one beside a truck. The rest follow behind.
-    const beside = trucks.list.some((t) => { const d = track.delta(t.s, this.place.s); return d > 0 && d < this.config.attackRange + 30; }) ? 1 : 2;
+    // Nobody can be sure of getting past a truck on its way through.
+    if (running.length && trucks.list.some((t) => { const d = track.delta(t.s, this.place.s); return d > 0 && d < running[running.length - 1].before + 12; })) return null;
+    // Two cars fit through side by side. The rest follow behind.
     const times = [];
-    for (const c of running) times.push(Math.max(this.#arrival(c), (times[times.length - beside] ?? -1) + 0.2));
+    for (const c of running) times.push(Math.max(this.#arrival(c), (times[times.length - 2] ?? -1) + 0.2));
     const needed = Math.max(0, ...times);
     const patient = this.held < stretch.patience && !running.some((c) => c.speed < stretch.slowSpeed);
     if (needed <= warning) return warning;

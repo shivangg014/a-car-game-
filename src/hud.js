@@ -126,13 +126,15 @@ export class Hud {
     const car = cars[i];
     if (car.destroyed) return ['DESTROYED', 'Back at the last checkpoint in a moment', true];
     if (car.protection > 0) return [note && race.time < note.until ? note.title : 'Go!', `Protected for ${Math.ceil(car.protection)} s`];
+    const before = monster.active ? monster.before(track.nearest(car.x, car.z).s) : null;
+    const { attack } = monster;
+    if (attack && !attack.struck && attack.to > 20 && before > monster.config.safeFront && before < 190) return ['ATTACK!', 'Speed through its legs, or stop before the red', true];
     if (player.missedGate) return ['Missed checkpoint', `Follow the arrow, or press ${resetKey}`];
     if (player.wrongWay) return ['Wrong way!'];
     if (note && race.time < note.until) return [note.title, note.detail, note.alarm];
     if (monster.active) { // each time it is standing just ahead
       const { warnFrom, warnTo } = this.config.monster;
-      const metres = monster.before(track.nearest(car.x, car.z).s);
-      if (metres < warnFrom && metres > warnTo) return ['MONSTER AHEAD', `${Math.round(metres / 10) * 10} m`, true];
+      if (before < warnFrom && before > warnTo) return ['MONSTER AHEAD', `${Math.round(before / 10) * 10} m`, true];
     }
     return [''];
   }

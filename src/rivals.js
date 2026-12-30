@@ -311,8 +311,10 @@ class Driver {
   #monsterSpeed(me) {
     const { monster } = this.sim;
     if (this.choice?.act !== 'wait') return Infinity;
-    const room = monster.before(me.s) - monster.config.attackRange - 6;
-    return room < -3 ? Infinity : Math.sqrt(2 * 24 * Math.max(0, room));
+    const { attackRange } = monster.config;
+    const before = monster.before(me.s);
+    const room = before - attackRange - 6;
+    return before < attackRange + 1 ? Infinity : Math.sqrt(2 * 24 * Math.max(0, room));
   }
 
   // --- Mistakes ---

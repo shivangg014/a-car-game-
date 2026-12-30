@@ -113,7 +113,8 @@ Glue:
   (`canWait`), allowing for a person's reaction and for slower cars in front. If not, it waits, or warns for longer.
   `test/monster.test.js` proves this with real driving in every zone. Run it after changing car speed, braking, nitro,
   zones or anything in `CONFIG.monster`.
-- A zone needs a gentle road from 45 m before to 20 m behind, no tunnel or mud, and no checkpoint within 50 m before it.
+- A zone needs a gentle road from 45 m before to 15 m behind, no tunnel or mud within 50 m before or 20 m behind, and no
+  checkpoint within 50 m before it. Long stretches without a zone leave the monster waiting where nobody comes.
 - `monster.keepsAway(s)`: no car may be put back there.
 - The model is built 45 m tall and drawn `monster.scale` times larger; poses are worked out in the model's own metres.
 - `monster.takeEvents()` and `takeReturned()` are read once per frame in `main.js` and passed to view, sound and HUD.
