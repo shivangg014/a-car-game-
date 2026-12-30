@@ -275,6 +275,18 @@ export const SOUNDS = {
       return normalise(a.map((v, i) => { const t = i / rate; const rise = Math.exp(-(((t - 0.6) / 0.27) ** 2)); return v * 2.5 * rise + b[i] * rise * rise; }), 0.9);
     },
   },
+  monster_breath: {
+    make: (rate) => {
+      const n = buffer(rate, 2.1, noise);
+      const [a, b, c] = [band(n, rate, 130, 0.5), band(n, rate, 480, 0.5), band(n, rate, 2400, 0.6)];
+      return normalise(a.map((v, i) => {
+        const t = i / rate;
+        const open = Math.min(1, t / 0.12) * Math.min(1, Math.max(0, 2.1 - t) / 0.6);
+        const flutter = 0.75 + 0.25 * Math.sin(TAU * 11 * t + 3 * Math.sin(TAU * 2.3 * t));
+        return Math.tanh((v * 2.6 + b[i] * 1.6 * flutter + c[i] * 0.4) * 1.5) * open;
+      }), 0.9);
+    },
+  },
   monster_warning: { make: (rate) => tone(rate, 0.75, [[233, 0, 0.16], [311, 0, 0.16, 0.7], [233, 0.24, 0.2], [311, 0.24, 0.2, 0.7]]) },
   car_crush: {
     make: (rate) => crash(rate, 2.2, [thump(rate, 0.7, 150, 34, 0.2), 1.6], [burst(rate, 0.7, 700, 0.5, 0.14), 2.6], [burst(rate, 0.8, 3000, 0.7, 0.1), 1.5],

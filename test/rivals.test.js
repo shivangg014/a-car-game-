@@ -7,8 +7,8 @@ const DT = CONFIG.simulation.timestep;
 const IDLE = { steer: 0, throttle: 0, brake: 0, handbrake: false, nitro: false };
 
 // A race in which the players' cars are driven by the computer too.
-export function raceAll({ rivals = 6, difficulty = 'medium', laps = 3, seconds = 600, monster, each = () => {} }) {
-  const sim = new Simulation();
+export function raceAll({ rivals = 6, difficulty = 'medium', laps = 3, seconds = 600, monster, seed, each = () => {} }) {
+  const sim = new Simulation(seed ? { ...CONFIG, monster: { ...CONFIG.monster, randomSeed: seed } } : CONFIG);
   sim.restart({ rivals, difficulty, laps, monster });
   sim.rivals.restart([...sim.cars.keys()].map((k) => (k + 2) % sim.cars.length), difficulty);
   for (let t = 0; t < seconds && sim.race.phase !== 'finished'; t += DT) {

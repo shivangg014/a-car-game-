@@ -275,7 +275,7 @@ export class TruckModel {
     }
   }
 
-  // poses: one { x, y, z, heading, pitch } per part. state: { speed, braking, signal, darkness, distance }
+  // poses: one { x, y, z, heading, pitch, roll } per part. state: { speed, braking, signal, darkness, distance }
   update(poses, state, groundAt, dt) {
     this.group.visible = state.distance < 900;
     if (!this.group.visible) return;
@@ -297,7 +297,7 @@ export class TruckModel {
     const crush = wrecked ? Math.min(1, wrecked / 0.1) : 0;
     this.parts.forEach((part, i) => {
       part.scale.set(1 + 0.08 * crush, 1 - 0.55 * crush, 1);
-      part.rotation.z = crush * (i ? -0.09 : 0.14);
+      part.rotation.z = poses[i].roll || crush * (i ? -0.09 : 0.14);
     });
     const m = this.named;
     const dark = wrecked ? 0 : state.darkness;

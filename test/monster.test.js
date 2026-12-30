@@ -3,215 +3,258 @@ import { test } from 'node:test';
 import { CONFIG } from '../src/config.js';
 import { Simulation } from '../src/simulation.js';
 import { autopilot } from './autopilot.js';
+import { DT, IDLE, escapeTrial, put, stage } from './escape.js';
+import { raceAll } from './rivals.test.js';
 
-const DT = CONFIG.simulation.timestep;
-const IDLE = { steer: 0, throttle: 0, brake: 0, handbrake: false, nitro: false };
 const { monster: M } = CONFIG;
-const HW = CONFIG.track.width / 2;
+const KINDS = ['slam', 'sweep', 'breath'];
 
-const ATTACKS = {
-  'slam on the left': { kind: 'slam', lateral: -M.slam.lateral, left: -M.slam.lateral - M.slam.hand, right: -M.slam.lateral + M.slam.hand, reach: M.slam.hand },
-  'slam on the right': { kind: 'slam', lateral: M.slam.lateral, left: M.slam.lateral - M.slam.hand, right: M.slam.lateral + M.slam.hand, reach: M.slam.hand },
-  'sweep over the far side': { kind: 'sweep', left: M.sweep.farFrom, right: HW - 0.5, reach: M.sweep.reach },
-  'sweep over the near side': { kind: 'sweep', left: -HW - 1, right: M.sweep.nearTo, reach: M.sweep.reach },
-};
+const shared = new Simulation(); // building the world takes most of the time
+const allTrucks = [...shared.trucks.list];
+const alone = () => { shared.trucks.list.length = 0; return shared; };
 
-const shared = new Simulation();
-shared.trucks.list.length = 0;
-
-// Everyone past the start, the monster standing in a zone and not attacking by itself
-function stage(zone, { rivals = 0, level = 'normal' } = {}) {
-  const sim = shared; // building the world takes most of the time
-  sim.restart({ rivals, monster: level });
-  while (sim.race.phase === 'countdown') sim.step([IDLE, IDLE]);
-  const { monster } = sim;
-  monster.state = 'idle';
-  monster.zone = zone;
-  Object.assign(monster, { x: monster.places[zone].stand.x, z: monster.places[zone].stand.z });
-  monster.wait = monster.look = 1e9;
-  return { sim, monster, s: monster.places[zone].s };
-}
-
-// Drive a car round to just before the zone, honestly passing every checkpoint.
-function put(sim, i, s, lateral, speed = 0) {
-  const { gates } = sim.race;
-  const player = sim.race.players[i];
-  player.gatesPassed = gates.filter((g) => g.s < s).length - 1;
-  const at = sim.track.pointAt(s, lateral);
-  sim.cars[i].placeAt(at);
-  sim.cars[i].vx = Math.sin(at.heading) * speed;
-  sim.cars[i].vz = Math.cos(at.heading) * speed;
-  sim.race.carMoved(i);
-}
-
-test('monster: absent when switched off, and until the second lap', () => {
-  const sim = new Simulation();
-  sim.restart({ monster: 'off' });
-  for (let t = 0; t < 20; t += DT) sim.step([IDLE, IDLE]);
-  sim.race.players[0].lapTimes = [90];
-  sim.step([IDLE, IDLE]);
-  assert.equal(sim.monster.active, false);
-  sim.restart({ monster: 'normal' });
-  for (let t = 0; t < 10; t += DT) sim.step([IDLE, IDLE]);
-  assert.equal(sim.monster.active, false);
-  sim.race.players[0].lapTimes = [90];
-  sim.step([IDLE, IDLE]);
-  assert.equal(sim.monster.active, true);
-  assert.equal(sim.monster.takeEvents()[0].type, 'appear');
-});
-
-test('monster: every attack leaves a gap at least twice as wide as a car', () => {
-  for (const [name, a] of Object.entries(ATTACKS)) {
-    const gap = Math.max(a.left + HW, HW - a.right);
-    assert.ok(gap > 4.2, `${name}: ${gap.toFixed(1)} m`);
+test('monster: never when switched off, and never in the first 15 seconds', () => {
+  const sim = alone();
+  for (const level of ['off', 'normal', 'brutal']) {
+    sim.restart({ monster: level });
+    let from = null;
+    while (sim.race.time < 25) {
+      sim.step([IDLE, IDLE]);
+      if (sim.monster.active) from ??= sim.race.time;
+    }
+    if (level === 'off') assert.equal(from, null);
+    else assert.ok(from >= 15 && from < 17, `${level}: ${from}`);
   }
 });
 
-for (let zone = 0; zone < 3; zone++) {
-  test(`monster zone ${zone + 1}: two cars hit at once come back at the last checkpoint, repaired and protected`, () => {
-    for (const [name, attack] of Object.entries(ATTACKS)) {
-      const { sim, monster, s } = stage(zone);
-      const middle = (attack.left + attack.right) / 2;
-      const side = Math.min(1.2, (attack.right - attack.left) / 2 - 0.5);
-      put(sim, 0, s, middle - side);
-      put(sim, 1, s, middle + side);
-      sim.race.players[0].lapTimes = [91.5];
-      sim.race.players[0].gatesPassed += sim.race.gates.length;
-      const passed = sim.race.players.map((p) => p.gatesPassed);
-      monster.force({ ...attack, s });
-      let clock = sim.race.time;
-      let destroyed = 0;
-      for (let t = 0; t < 2 + M.returnSeconds + 1; t += DT) {
-        sim.step([IDLE, IDLE]);
-        assert.ok(sim.race.time > clock); // the race goes on
-        clock = sim.race.time;
-        destroyed = Math.max(destroyed, sim.cars.filter((c) => c.destroyed).length);
-        for (const car of sim.cars) if (car.destroyed) assert.ok(monster.attack === null || monster.attack.t >= monster.attack.warning);
-      }
-      assert.equal(destroyed, 2, name);
-      sim.cars.forEach((car, i) => {
-        const near = sim.track.nearest(car.x, car.z);
-        const gate = sim.race.gates[passed[i] % sim.race.gates.length];
-        const from = sim.track.delta(gate.s, near.s);
-        assert.ok(from > -30 && from <= 3, `${name}: ${from.toFixed(1)} m from the checkpoint`);
-        assert.ok(Math.abs(near.lateral) < HW - 1);
-        assert.ok(Math.abs(Math.sin((car.heading - near.heading) / 2)) < 0.02);
-        assert.ok(!car.destroyed && car.protection > 1 && car.forwardSpeed === 0 && car.lift === 0);
-        assert.equal(sim.race.players[i].gatesPassed, passed[i]);
-      });
-      assert.deepEqual(sim.race.players[0].lapTimes, [91.5]);
-      const [a, b] = sim.cars;
-      assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 3);
+test('monster zones: up to five, away from tunnels, mud, sharp corners, checkpoints and the start', () => {
+  const { track, tunnels, mud, race, monster } = shared;
+  assert.ok(monster.places.length <= 5);
+  for (const { s } of monster.places) {
+    for (let before = -20; before < M.attackRange + 40; before += 2) {
+      assert.ok(tunnels.depthAt(track.wrap(s - before)) < 0);
+      assert.equal(mud.sectionAt(track.wrap(s - before), 0) ?? null, null);
+    }
+    for (let before = -15; before < M.attackRange + 5; before += 5) assert.ok(Math.abs(track.curvatureAt(track.wrap(s - before), 10)) < 1 / 100);
+    for (const gate of race.gates) { const before = track.delta(gate.s, s); assert.ok(before < -12 || before > M.attackRange + 14, `gate ${before}`); }
+    assert.ok(Math.abs(track.delta(0, s)) > 150);
+  }
+});
+
+test('monster: 55% of the road is free between its feet, and nobody gets past on the grass', () => {
+  const sim = alone();
+  const { track } = sim;
+  sim.monster.places.forEach((place, zone) => {
+    const monster = stage(sim, zone);
+    const inner = monster.feet.map((f) => Math.abs(track.nearest(f.x, f.z).lateral) - M.footRadius);
+    for (const edge of inner) assert.ok(Math.abs(edge - track.halfWidth * 0.55) < 0.1, `${edge}`);
+    // Driving at the feet and rocks from every place on the grass
+    for (let lateral = -60; lateral <= 60; lateral += 1.5) {
+      if (Math.abs(lateral) < 5) continue;
+      const near = track.pointAt(place.s - 12, lateral);
+      if (near.x < track.bounds.minX + 3 || near.x > track.bounds.maxX - 3 || near.z < track.bounds.minZ + 3 || near.z > track.bounds.maxZ - 3) continue;
+      put(sim, 0, 16, lateral, 12);
+      put(sim, 1, 1500, 0);
+      for (let t = 0; t < 2.5; t += DT) sim.step([{ ...IDLE, throttle: 0.6 }, IDLE]);
+      const at = track.nearest(sim.cars[0].x, sim.cars[0].z);
+      if (Math.abs(at.lateral) > 5.5) assert.ok(monster.before(at.s) > -2, `zone ${zone + 1}: got past at ${lateral}`);
     }
   });
+});
 
-  test(`monster zone ${zone + 1}: every attack can be avoided at full speed, even with nitro`, () => {
+test('monster legs: a knock costs speed, a crash at top speed destroys the car', () => {
+  for (const [speed, dead] of [[25, false], [CONFIG.car.topSpeed, true]]) {
+    const sim = alone();
+    stage(sim, 0);
+    put(sim, 0, 30, sim.monster.gapHalf + M.footRadius, speed);
+    put(sim, 1, 1500, 0);
+    let hit = 0;
+    let destroyed = false;
+    for (let t = 0; t < 1.6; t += DT) {
+      sim.step([IDLE, IDLE]);
+      for (const e of sim.takeImpacts()) hit = Math.max(hit, e.speed);
+      destroyed ||= sim.cars[0].destroyed > 0;
+    }
+    assert.equal(destroyed, dead);
+    if (!dead) assert.ok(hit > speed && Math.abs(sim.cars[0].forwardSpeed) < speed * 0.4, `${hit} ${sim.cars[0].forwardSpeed}`);
+  }
+});
+
+for (let zone = 0; zone < M.zones.length; zone++) {
+  test(`monster zone ${zone + 1}: speeding through or waiting always works, from any distance and speed`, () => {
+    const sim = alone();
+    const seen = { run: 0, wait: 0 };
+    let k = 0;
     for (const level of ['normal', 'brutal']) {
-      for (const speed of [CONFIG.car.topSpeed, CONFIG.car.topSpeed * 1.25]) {
-        for (const [name, attack] of Object.entries(ATTACKS)) {
-          for (const lane of [-3.4, 0, 3.4]) {
-            const { sim, monster, s } = stage(zone, { level });
-            sim.race.players[0].lapTimes = [90, 90]; // final lap: shortest warning
-            const { warning } = monster;
-            put(sim, 0, s - speed * warning, lane, speed);
-            put(sim, 1, 2000, 3); // out of the way
-            monster.force({ ...attack, s });
-            const free = -attack.left < attack.right ? (-HW + attack.left) / 2 : (HW + attack.right) / 2;
-            for (let t = 0; t < 4; t += DT) {
-              const [car] = sim.cars;
-              // A person needs a moment to react, then steers and lifts off
-              const pilot = autopilot(sim.track, car, { lateral: t < 0.3 ? lane : free });
-              const controls = t < 0.3 ? { ...pilot, throttle: 1, brake: 0 } : { ...pilot, throttle: 0, brake: 0 };
-              sim.step([controls, IDLE]);
-              assert.equal(car.destroyed, 0, `${level}: ${name} at ${speed.toFixed(0)} m/s from ${lane}`);
-            }
-          }
+      for (const speed of [0, 12, 30, 45, 55, 69]) {
+        for (let before = 9; before < 200; before += 19) {
+          const kind = KINDS[k % 3];
+          const lateral = [-4, 0, 4][Math.floor(k / 3) % 3];
+          k += 1;
+          if (speed > 40 && before < 25 && lateral) continue; // no time to steer clear of a leg, attack or not
+          const fuel = speed > 56 || k % 2 ? 1 : 0;
+          const r = escapeTrial(sim, { zone, kind, before, lateral, speed, fuel, level });
+          assert.ok(r.alive, `${level} ${kind} at ${speed} m/s from ${before} m, lane ${lateral}: ${JSON.stringify(r)}`);
+          assert.notEqual(r.choice[0], 'none');
+          if (r.choice[0] in seen) seen[r.choice[0]] += 1;
+        }
+      }
+    }
+    assert.ok(seen.run > 10 && seen.wait > 10, JSON.stringify(seen));
+  });
+
+  test(`monster zone ${zone + 1}: two players side by side get away together`, () => {
+    const sim = alone();
+    for (const kind of KINDS) {
+      for (const [speed, fuel] of [[15, 1], [35, 0], [50, 0], [55, 1], [69, 1]]) {
+        for (const before of [45, 80, 115, 150]) {
+          const r = escapeTrial(sim, { zone, kind, before, lateral: -2.4, partner: 2.4, speed, fuel });
+          assert.ok(r.alive, `${kind} at ${speed} m/s from ${before} m: ${JSON.stringify(r)}`);
         }
       }
     }
   });
 
-  test(`monster zone ${zone + 1}: a grab is escaped with nitro, and only with nitro`, () => {
-    for (const boost of [true, false]) {
-      const { sim, monster, s } = stage(zone);
-      put(sim, 0, s - 85, 0, 45);
-      monster.force({ kind: 'grab', target: 0, s, lateral: 0, left: 0, right: 0, reach: 0, boost: 0 });
-      const { warning } = monster.attack;
-      const events = [];
-      let highest = 0;
-      for (let t = 0; t < 7; t += DT) {
-        const pilot = autopilot(sim.track, sim.cars[0], { lateral: 0 });
-        sim.step([{ ...pilot, nitro: boost && t > warning - 0.6 }, IDLE]);
-        highest = Math.max(highest, sim.cars[0].lift);
-        events.push(...monster.takeEvents().map((e) => e.type));
+  test(`monster zone ${zone + 1}: every attack covers the whole road; cars hit come back at the checkpoint, repaired and protected`, () => {
+    for (const kind of KINDS) {
+      for (const [before, lateral] of [[8, -7], [20, 7], [34, 0], [26, 12]]) {
+        const sim = alone();
+        const monster = stage(sim, zone);
+        put(sim, 0, before, lateral);
+        put(sim, 1, 3, 0); // between the legs: always safe
+        const passed = sim.race.players[0].gatesPassed;
+        monster.force(kind);
+        let hitAt = null;
+        let covered = false;
+        for (let t = 0; t < 7 && !(hitAt !== null && !sim.cars[0].destroyed); t += DT) {
+          sim.step([IDLE, IDLE]);
+          if (sim.cars[0].destroyed) hitAt ??= t;
+          covered ||= monster.attack?.kind === kind && monster.attack.struck;
+          if (monster.attack?.kind === kind) assert.equal(sim.cars[1].destroyed, 0, 'safe between the legs');
+        }
+        assert.ok(covered && hitAt !== null, `${kind} missed at ${before} m, ${lateral}`);
+        assert.ok(hitAt >= monster.level.warning - 0.02, 'never before the warning is over');
+        const [car] = sim.cars;
+        const near = sim.track.nearest(car.x, car.z);
+        const from = sim.track.delta(sim.race.gates[passed % sim.race.gates.length].s, near.s);
+        assert.ok(from > -30 && from <= 3, `${from.toFixed(1)} m from the checkpoint`);
+        assert.ok(monster.before(near.s) > M.attackRange + 10 || monster.before(near.s) < -10);
+        assert.ok(car.protection > 1 && car.lift === 0 && Math.abs(car.forwardSpeed) < 0.1);
+        assert.equal(sim.race.players[0].gatesPassed, passed);
       }
-      assert.equal(events.includes('destroyed'), !boost);
-      assert.equal(events.includes('escaped'), boost);
-      if (!boost) assert.ok(highest > 10 && sim.cars[0].lift === 0 && !sim.cars[0].destroyed);
     }
   });
 }
 
-test('monster: with no checkpoint passed, a car returns to the start line and keeps its laps', () => {
-  const { sim, monster, s } = stage(0);
-  put(sim, 0, s, 4);
-  sim.race.players[0].gatesPassed = sim.race.gates.length;
-  sim.race.players[0].lapTimes = [88];
-  monster.force({ ...ATTACKS['slam on the right'], s });
-  for (let t = 0; t < 5; t += DT) sim.step([IDLE, IDLE]);
-  const near = sim.track.nearest(sim.cars[0].x, sim.cars[0].z);
-  assert.ok(Math.abs(sim.track.delta(0, near.s)) < 25);
-  assert.equal(sim.race.lap(0), 2);
-});
-
-test('monster: only touching counts; a near miss gives a little nitro; protection holds', () => {
-  const { sim, monster, s } = stage(0);
-  const attack = ATTACKS['slam on the right'];
-  put(sim, 0, s, attack.left - 1.6);
-  put(sim, 1, s, attack.lateral);
-  sim.cars[0].nitro.fuel = 0.5;
-  sim.cars[0].nitro.idle = -100;
-  sim.cars[1].protection = 9;
-  monster.force({ ...attack, s });
-  for (let t = 0; t < 2.2; t += DT) sim.step([IDLE, IDLE]);
-  assert.ok(!sim.cars[0].destroyed && !sim.cars[1].destroyed);
-  assert.ok(Math.abs(sim.cars[0].nitro.fuel - 0.5 - M.nearMissNitro) < 0.02);
-});
-
-test('monster: a smashed truck lies there for a while, then drives on elsewhere', () => {
-  const sim = new Simulation();
-  sim.restart({ monster: 'normal' });
-  while (sim.race.phase === 'countdown') sim.step([IDLE, IDLE]);
-  const { monster, trucks } = sim;
-  const [truck] = trucks.list;
-  Object.assign(monster, { state: 'idle', wait: 1e9, look: 1e9 });
-  truck.place(monster.places[0].s, 1);
-  monster.force({ ...ATTACKS['slam on the right'], s: truck.s - 4 });
-  let lying = 0;
-  for (let t = 0; t < 14; t += DT) { sim.step([IDLE, IDLE]); if (truck.wrecked) lying += DT; }
-  assert.ok(lying > M.truckWreckSeconds - 0.5 && lying < M.truckWreckSeconds + 3, `${lying}`);
-  assert.ok(Math.abs(sim.track.delta(monster.places[0].s, truck.s)) > 500 && truck.speed > 5);
-});
-
-test('monster: attacks are shared out, and never three in a row on the same car', () => {
-  const targets = [];
-  const totals = [];
-  for (const seed of [1, 2, 3]) {
-    const sim = new Simulation({ ...CONFIG, monster: { ...M, randomSeed: seed } });
-    sim.restart({ rivals: 6, monster: 'brutal', difficulty: 'medium', laps: 4 });
-    sim.rivals.restart([2, 3, 4, 5, 6, 7, 0, 1], 'medium');
-    const order = [];
-    for (let t = 0; t < 460 && sim.race.phase !== 'finished'; t += DT) {
-      if (!sim.rivals.seen.length) sim.rivals.observe();
-      sim.step([0, 1].map((i) => sim.rivals.controls(i, DT)));
-      for (const e of sim.monster.takeEvents()) if (e.type === 'warn' && e.target !== null) order.push(e.target);
-      sim.takeReturned();
-      for (const car of sim.cars) if (car.protection > 2.95) assert.equal(sim.monster.threatens(sim.track.nearest(car.x, car.z).s, sim.track.nearest(car.x, car.z).lateral), false);
-    }
-    order.forEach((t, i) => assert.ok(!(i > 1 && order[i - 1] === t && order[i - 2] === t)));
-    targets.push(order.length);
-    totals.push(...sim.monster.attacks);
+test('monster: just outside the red area nothing happens', () => {
+  for (const kind of KINDS) {
+    const sim = alone();
+    const monster = stage(sim, 1);
+    put(sim, 0, M.attackRange + 3, 0);
+    put(sim, 1, M.safeFront - 3, 0);
+    monster.force(kind);
+    while (monster.attack?.kind === kind) sim.step([IDLE, IDLE]);
+    assert.ok(!sim.cars[0].destroyed && !sim.cars[1].destroyed);
   }
-  assert.ok(Math.min(...targets) >= 8, `attacks per race: ${targets}`);
-  assert.ok(Math.max(...totals) <= 5, `per car: ${totals}`);
 });
+
+test('monster: getting through during an attack is a close call, with nitro, once', () => {
+  const sim = alone();
+  const monster = stage(sim, 0);
+  put(sim, 0, 72, 0, 55, 0.5);
+  put(sim, 1, 1500, 0);
+  sim.cars[0].nitro.idle = -100;
+  monster.force('breath');
+  const events = [];
+  for (let t = 0; t < 3; t += DT) {
+    sim.step([{ ...autopilot(sim.track, sim.cars[0]), throttle: 1, brake: 0 }, IDLE]);
+    events.push(...monster.takeEvents().filter((e) => e.type === 'closecall').map((e) => e.car));
+  }
+  assert.deepEqual(events, [0]);
+  assert.ok(Math.abs(sim.cars[0].nitro.fuel - 0.5 - M.closeCallNitro) < 0.02);
+});
+
+test('monster: hiding under it brings a warning, then a foot; driving on in time is enough', () => {
+  for (const leaves of [false, true]) {
+    const sim = alone();
+    const monster = stage(sim, 2);
+    put(sim, 0, 1, 1);
+    put(sim, 1, 1500, 0);
+    let warned = null;
+    let destroyed = null;
+    for (let t = 0; t < 7; t += DT) {
+      sim.step([leaves && warned !== null ? { ...IDLE, throttle: 1 } : IDLE, IDLE]);
+      for (const e of monster.takeEvents()) if (e.type === 'warn') { assert.equal(e.kind, 'stomp'); assert.deepEqual(e.cars, [0]); warned ??= t; }
+      if (sim.cars[0].destroyed) destroyed ??= t;
+    }
+    assert.ok(warned > 2.9 && warned < 3.4, `${warned}`);
+    if (leaves) assert.equal(destroyed, null);
+    else assert.ok(destroyed - warned > 1.2);
+  }
+});
+
+test('monster: a truck stuck between its legs is kicked away, and later drives on elsewhere', () => {
+  const sim = shared;
+  sim.trucks.list.splice(0, 9, ...allTrucks);
+  const monster = stage(sim, 0);
+  put(sim, 0, 1500, 0);
+  put(sim, 1, 1520, 0);
+  sim.trucks.list.forEach((t, i) => t.place(monster.place.s + 1000 + i * 200, 1));
+  const [truck] = sim.trucks.list;
+  truck.place(monster.place.s + 1, 1);
+  sim.trucks.wreck(truck);
+  let cleared = null;
+  for (let t = 0; t < 15; t += DT) {
+    sim.step([IDLE, IDLE]);
+    if (truck.flying && truck.flying.lift <= 0 && truck.flying.up < 0) cleared ??= truck.poses.map((p) => ({ t, ...sim.track.nearest(p.x, p.z) }));
+  }
+  assert.ok(cleared && cleared[0].t < 5);
+  for (const p of cleared) assert.ok(Math.abs(p.lateral) > monster.gapHalf + 4, `still in the way at ${p.lateral}`);
+  assert.ok(!truck.wrecked && !truck.flying && truck.speed > 5);
+});
+
+test('monster: trucks drive between its legs without touching them', () => {
+  const sim = shared;
+  sim.trucks.list.splice(0, 9, ...allTrucks);
+  for (let zone = 0; zone < M.zones.length; zone++) {
+    const monster = stage(sim, zone);
+    put(sim, 0, 1500, 0);
+    put(sim, 1, 1520, 0);
+    sim.trucks.list.forEach((t, i) => t.place(monster.place.s - 130 - i * 90, i % 2 ? 1 : -1));
+    for (let t = 0; t < 30; t += DT) {
+      sim.step([IDLE, IDLE]);
+      for (const truck of sim.trucks.list) for (const foot of monster.feet) for (const shape of monster.footShapes(foot)) assert.ok(!sim.trucks.touches(truck, shape.x, shape.z, shape.radius), `zone ${zone + 1}`);
+    }
+    assert.equal(monster.attacks.kick, 0);
+    assert.ok(sim.trucks.list.filter((t) => monster.before(t.s) < -20).length >= 3);
+  }
+});
+
+for (const [level, seed] of [['normal', 3], ['brutal', 4]]) {
+  test(`monster: a whole ${level} race appears often, never near a car, and never puts one back within its reach`, () => {
+    let zones = [];
+    let attacks = 0;
+    let least = Infinity;
+    const sim = raceAll({ monster: level, seed, each: ({ monster, cars, track, race }) => {
+      for (const e of monster.takeEvents()) {
+        if (e.type === 'appear') {
+          zones.push(e.zone);
+          for (const car of cars) {
+            if (car.destroyed) continue;
+            const before = monster.before(track.nearest(car.x, car.z).s);
+            assert.ok(before > 200 || before < -25, `appeared ${before.toFixed(0)} m in front of a car`);
+          }
+        }
+        if (e.type === 'warn' && KINDS.includes(e.kind)) { attacks += 1; least = Math.min(least, e.warning); }
+      }
+      cars.forEach((car, i) => { if (car.protection > 2.98 && !race.isFinished(i)) assert.ok(!monster.keepsAway(track.nearest(car.x, car.z).s)); });
+      monster.sim.takeReturned();
+    } });
+    assert.equal(sim.race.phase, 'finished');
+    assert.ok(zones.length >= 6, `${zones.length} appearances`);
+    assert.ok(new Set(zones).size >= 3);
+    zones.forEach((z, i) => assert.notEqual(z, zones[i - 1]));
+    assert.ok(attacks >= 6, `${attacks} attacks`);
+    assert.ok(least >= M.levels[level].warning - 1e-9);
+  });
+}

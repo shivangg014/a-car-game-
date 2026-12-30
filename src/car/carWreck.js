@@ -53,13 +53,16 @@ export class CarWreck {
       return;
     }
     const flat = ease(seconds / 0.09);
-    if (how === 'slam') {
+    if (how === 'slam' || how === 'stomp') {
       shell.scale.set(1 + 0.16 * flat, 1 - 0.64 * flat, 1 + 0.05 * flat);
       shell.rotation.set(0.03 * flat, 0, 0.05 * side * flat);
-    } else { // squeezed in the hand
-      const squeeze = ease(seconds / 0.35);
-      shell.scale.set(1 - 0.36 * squeeze, 1 - 0.22 * squeeze, 1 - 0.08 * squeeze);
-      shell.rotation.set(0.5 * Math.min(1, lift / 6), 0, side * 0.7 * Math.min(1, lift / 8));
+    } else if (how === 'leg') { // the front pushed in, the tail thrown up
+      shell.scale.set(1 + 0.07 * flat, 1 - 0.12 * flat, 1 - 0.36 * flat);
+      shell.rotation.set(0.35 * Math.sin(Math.min(1, seconds / 0.7) * Math.PI), side * 0.35 * ease(seconds / 0.6), 0.04 * side * flat);
+    } else { // burnt out: sunk on its melted tyres
+      const sunk = ease(seconds / 0.8);
+      shell.scale.set(1 + 0.03 * sunk, 1 - 0.24 * sunk, 1);
+      shell.rotation.set(0.02 * sunk, 0, 0.05 * side * sunk);
     }
     shell.position.set(0, lift, 0);
   }

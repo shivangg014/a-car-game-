@@ -14,6 +14,7 @@ import { noiseMap } from './groundShading.js';
 import { createMudMeshes } from './mudMesh.js';
 import { MonsterEffects } from './monster/monsterEffects.js';
 import { MonsterModel } from './monster/monsterModel.js';
+import { createRockWalls } from './monster/rockWall.js';
 import { NameTag } from './nameTags.js';
 import { Particles } from './particles.js';
 import { RaceMarkers } from './raceMarkers.js';
@@ -74,6 +75,7 @@ export class View {
     this.tunnelMeshes = createTunnelMeshes(this.scene, simulation.tunnels, this.indoors, materials);
 
     this.roadside = createRoadside(this.scene, simulation.track, simulation.scenery, config.environment);
+    createRockWalls(this.scene, simulation.rocks, images);
     this.markers = new RaceMarkers(this.scene, simulation, this.views.length);
     this.grass = new Grass(this.scene, simulation.track, (x, z) => (
       simulation.tunnels.onBank(x, z, 1) ? -5 : simulation.track.nearest(x, z).distance - simulation.track.halfWidth
@@ -97,7 +99,10 @@ export class View {
       this.scene.add(model.group);
       return { truck, model, indoor, solid: this.views.map(() => 1) }; // solid: 0-1 for each camera
     });
-    this.cameras = this.views.map(() => new ChaseCamera(config.camera, config.car.topSpeed, this.groundAt, (pose, position) => simulation.tunnels.keepCameraClear(pose, position)));
+    this.cameras = this.views.map(() => new ChaseCamera(config.camera, config.car.topSpeed, this.groundAt, (pose, position) => {
+      simulation.tunnels.keepCameraClear(pose, position);
+      simulation.monster.keepCameraClear(position);
+    }));
 
     this.monster = new MonsterModel(this.scene, simulation.monster, simulation.track, this.groundAt, config.monster, monsterGlb);
     this.attackMarker = new AttackMarker(this.scene, simulation.track, simulation.monster, this.groundAt, config.monster);
@@ -199,7 +204,7 @@ export class View {
     this.dirt.forEach((d, i) => { d.amount = 0; this.models[i].setDirt(0); });
   }
 
-  // A car has been destroyed: 'slam', 'sweep' or 'grab'
+  // A car has been destroyed: 'slam', 'sweep', 'breath', 'stomp' or 'leg'
   wreckCar(i, how) {
     const { damage, wreck } = this.models[i];
     for (let k = 0; k < 3; k++) { // dents all over
@@ -228,16 +233,30 @@ export class View {
     const lift = this.models[i].shell.position.y;
     const { track } = this.simulation;
     const road = track.nearest(position.x, position.z);
+    const { how } = this.models[i].wreck;
+    const byFeet = how === 'stomp' || how === 'leg'; // from in front of the feet, not between them
     // Along the road and on the side away from the monster
-    const a = road.heading + Math.PI + 0.6 + seconds * 0.3;
-    const away = (this.models[i].wreck.how === 'slam' ? 13 : 9) + Math.min(6, lift * 0.5);
+    const a = road.heading + Math.PI + (byFeet ? 0.05 + seconds * 0.12 : 0.6 + seconds * 0.3);
+    const away = (byFeet ? 21 : how === 'slam' ? 13 : 9) + Math.min(6, lift * 0.5);
     const at = new THREE.Vector3(position.x + Math.sin(a) * away, 0, position.z + Math.cos(a) * away);
-    at.y = Math.max(this.groundAt(at.x, at.z) + 1, position.y + 2.6);
+    at.y = Math.max(this.groundAt(at.x, at.z) + 1, position.y + (byFeet ? 4 : 2.6));
     const move = 1 - (1 - Math.min(1, seconds / 0.35)) ** 3;
     camera.position.lerp(at, move);
+    this.simulation.monster.keepCameraClear(camera.position);
     camera.lookAt(position.x, position.y + 0.6 + lift * 0.8, position.z);
     camera.fov = this.config.camera.fov - 6 * move;
     camera.updateProjectionMatrix();
+  }
+
+  // In slow motion the camera keeps its place behind the car, which is drawn where it was.
+  #followPast(i) {
+    const { camera } = this.cameras[i];
+    const { position } = this.models[i].group;
+    const now = this.poses[i];
+    camera.position.x += position.x - now.x;
+    camera.position.y += position.y - now.y;
+    camera.position.z += position.z - now.z;
+    this.simulation.monster.keepCameraClear(camera.position);
   }
 
   // Show crashes reported by the simulation. Returns [{ car, severity }] for those that
@@ -303,7 +322,9 @@ export class View {
         const [dx, dz] = [Math.sin(pose.heading) * reach, Math.cos(pose.heading) * reach];
         const front = this.groundAt(pose.x + dx, pose.z + dz);
         const rear = this.groundAt(pose.x - dx, pose.z - dz);
-        return { ...pose, y: (front + rear) / 2, pitch: -Math.atan2(front - rear, reach * 2) };
+        const roll = to.roll ?? 0; // kicked by the monster
+        const lift = (to.lift ?? 0) + 1.2 * Math.abs(Math.sin(roll));
+        return { ...pose, y: (front + rear) / 2 + lift, pitch: -Math.atan2(front - rear, reach * 2), roll };
       });
       this.indoors.updateObject(indoor, poses[0].x, poses[0].z);
       this.roadside.addLight(poses[0].x, poses[0].z, indoor.lampLight.value);
@@ -389,7 +410,8 @@ export class View {
       this.trucks.forEach(({ model, solid }) => { model.look.solid.value = solid[i]; });
       const past = this.slowMotion.apply(i);
       if (past) this.effects.time.value = this.effects.now - this.slowMotion.lag[i];
-      if (this.slowMotion.since[i] !== null) this.#watchWreck(i);
+      if (this.slowMotion.kind[i] === 'wreck' && this.slowMotion.since[i] !== null) this.#watchWreck(i);
+      else if (past) this.#followPast(i);
       this.#prepareRivals(this.cameras[i].camera);
       this.monster.setDetail(this.cameras[i].camera);
       this.time.aimShadows(this.poses[i]);

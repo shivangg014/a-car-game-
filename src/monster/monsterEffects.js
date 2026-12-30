@@ -32,29 +32,84 @@ export class MonsterEffects {
       if (view.simulation.cars[player].destroyed) return []; // already has a long rumble of its own
       return [{ player, strength: Math.min(1, strength), ms }];
     });
-    if (type === 'step') {
-      this.#dust(x, z, 3.5, 16, 0.6);
-      return feel(0.6, 170, 45);
-    }
-    if (type === 'appear') {
-      this.#dust(x, z, 11, 90, 1.6);
-      this.#rubble(x, z, 26);
-      return feel(1, 900, 140);
+    if (type === 'land' || type === 'leap') {
+      const { feet } = view.simulation.monster;
+      for (const foot of feet) {
+        this.#dust(foot.x, foot.z, 6, 55, 1.6);
+        this.#rubble(foot.x, foot.z, 14);
+      }
+      return feel(1.2, type === 'land' ? 900 : 400, 140);
     }
     if (type === 'roar') return feel(0.75, 1300, 110);
     if (type === 'slam') {
-      this.#dust(x, z, 4, 46, 1.3);
-      this.#rubble(x, z, 22);
-      this.#embers(x, z, 46);
-      return feel(1.3, 380, 40);
+      this.#shockwave();
+      return feel(1.4, 420, 45);
+    }
+    if (type === 'sweep') return feel(0.8, 500, 40);
+    if (type === 'breath') return feel(0.7, 1400, 40);
+    if (type === 'stomp' || type === 'kick') {
+      this.#dust(x, z, 3.5, 40, 1.1);
+      if (type === 'stomp') this.#rubble(x, z, 14);
+      return feel(1.1, 320, 35);
     }
     if (type === 'truck') { this.#burst(x, z, 1.4, 0x8f9398); return feel(1.2, 420, 40); }
     if (type === 'destroyed') return this.#destroyed(event, feel);
-    if (type === 'nearmiss' && event.car < 2) {
+    if (type === 'closecall' && event.car < 2) {
+      view.slowMotion.start(event.car, 'closecall');
       view.cameras[event.car].addShake(this.config.shake * 0.8);
       return [{ player: event.car, strength: 0.6, ms: 260 }];
     }
     return [];
+  }
+
+  // Both fists hit the road, and dust races out along it
+  #shockwave() {
+    const { effects, simulation: { monster, track } } = this.view;
+    const { slam, attackHalfWidth } = monster.config;
+    const at = (before, lateral) => track.pointAt(monster.place.s - before, lateral);
+    for (const side of [-1, 1]) {
+      const p = at(slam.strikeAt, side * slam.hand);
+      this.#dust(p.x, p.z, 4, 30, 1.3);
+      this.#rubble(p.x, p.z, 16);
+      this.#embers(p.x, p.z, 30);
+    }
+    for (const way of [-1, 1]) {
+      const [a, b] = [at(slam.strikeAt, 0), at(slam.strikeAt + way * 10, 0)];
+      const direction = { x: (b.x - a.x) / 10, z: (b.z - a.z) / 10 };
+      for (let lateral = -attackHalfWidth; lateral <= attackHalfWidth; lateral += 2) {
+        const p = at(slam.strikeAt + way * 3, lateral);
+        effects.gust({ x: p.x, y: this.view.groundAt(p.x, p.z), z: p.z }, direction, way > 0 ? 46 : 26, 4);
+      }
+    }
+  }
+
+  // While the blow lasts: fire from its mouth, or what the arm tears out of the road
+  #attacking(a, dt) {
+    const { effects, monster: model, simulation: { monster, track } } = this.view;
+    const since = a.t - a.warning;
+    if (since < 0 || since > a.active) return;
+    const ground = (before, lateral) => { const p = track.pointAt(monster.place.s - before, lateral); return { x: p.x, y: this.view.groundAt(p.x, p.z), z: p.z }; };
+    this.fire = (this.fire ?? 0) + dt * 60;
+    for (; this.fire > 1; this.fire--) {
+      if (a.kind === 'breath') {
+        const reach = a.from + (a.to - a.from) * Math.min(1, since / monster.config.breath.spreadSeconds);
+        const mouth = model.place(BONE.jaw, 0, -0.5, 3.6);
+        for (let k = 0; k < 4; k++) effects.jet(mouth, ground(a.from + 3 + Math.random() * (reach - a.from - 3), spread(8)), 1);
+        for (let k = 0; k < 5; k++) effects.blaze(ground(a.from + Math.random() * (reach - a.from), spread(a.right - 1)), 4.2, 1);
+        const p = ground(a.from + Math.random() * (reach - a.from), spread(a.right));
+        effects.smoke({ ...p, y: p.y + 2 }, 1.8, 0.5, 0.05, 6);
+        effects.embers(p, 2, 1.5, 7);
+      } else if (a.kind === 'sweep') {
+        for (let k = 0; k < 3; k++) {
+          const p = ground(a.from + Math.random() * (a.to - a.from), a.at ?? 0);
+          const q = ground(10, (a.at ?? 0) + a.direction);
+          const o = ground(10, a.at ?? 0);
+          effects.gust(p, { x: q.x - o.x, z: q.z - o.z }, 22, 2);
+          effects.embers(p, 1, 0.8, 7);
+          if (Math.random() < 0.25) this.#rubble(p.x, p.z, 1);
+        }
+      }
+    }
   }
 
   #destroyed({ car, kind, x, z }, feel) {
@@ -119,6 +174,7 @@ export class MonsterEffects {
       }
     }
     if (!monster.monster.active) return;
+    if (monster.monster.attack) this.#attacking(monster.monster.attack, dt);
     const far = Math.min(...view.cameras.map(({ camera }) => Math.hypot(camera.position.x - monster.monster.x, camera.position.z - monster.monster.z)));
     if (far > 420) return;
     const angry = monster.monster.state === 'attack' || monster.monster.state === 'roar' ? 2 : 1;

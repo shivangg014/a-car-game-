@@ -88,7 +88,8 @@ class Driver {
     this.still = { s: null, time: 0 };
     this.cornerSeen = null;
     this.missed = 0;
-    this.stats = { mistakes: 0, resets: 0, passes: 0, blocks: 0 };
+    this.stats = { mistakes: 0, resets: 0, passes: 0, blocks: 0, misjudged: 0 };
+    this.choice = null; // what to do about the monster's attack
   }
 
   drive(dt) {
@@ -102,6 +103,7 @@ class Driver {
     if (this.offset === null) this.offset = this.wanted = me.lateral - this.rivals.line.lateralAt(me.s);
     if (!finished && this.#stuck(me, car, dt)) return NEUTRAL_CONTROLS;
 
+    this.#judgeAttack(me, dt);
     this.blockWait -= dt;
     this.think -= dt;
     if (this.think <= 0) {
@@ -123,7 +125,9 @@ class Driver {
     const { rivals: { line }, sim: { track }, mistake, config } = this;
     const speed = Math.max(0, car.forwardSpeed);
     const ahead = 6 + speed * 0.34;
-    const edge = track.halfWidth - config.roadEdge + (mistake?.wide ? 3.5 : 0.4);
+    const gap = this.#toMonster(me);
+    const legs = gap !== null && gap < 22 + speed * 1.5 ? this.sim.monster.gapHalf - CAR.half - 0.3 : Infinity;
+    const edge = Math.min(legs, track.halfWidth - config.roadEdge + (mistake?.wide ? 3.5 : 0.4));
     const lateral = clamp(line.lateralAt(me.s + ahead) + this.offset, -edge, edge);
     const aim = track.pointAt(me.s + ahead, lateral);
     const [dx, dz] = [aim.x - car.x, aim.z - car.z];
@@ -143,6 +147,9 @@ class Driver {
     if (Math.abs(me.lateral) > track.halfWidth + 1) target = Math.min(target, 14); // back to the road calmly
     if (Math.abs(error) > 0.7) target = Math.min(target, 9);
     target = Math.min(target, this.follow);
+    const running = this.choice?.act === 'run' && gap !== null;
+    if (running) target = Math.min(this.follow, c.topSpeed * 1.3);
+    target = Math.min(target, this.#monsterSpeed(me));
     if (finished) target = Math.min(target, config.finishedSpeed);
 
     const over = speed - target;
@@ -153,15 +160,14 @@ class Driver {
       throttle: over < -0.4 ? 1 : over < 0.3 ? 0.5 : 0,
       brake: over > 1.2 ? clamp(over / 5, 0.25, 1) : 0,
       handbrake,
-      nitro: !finished && this.#useNitro(me, car, target, road),
+      nitro: !finished && ((running && gap > 4 && target > speed + 1) || this.#useNitro(me, car, target, road)),
     };
   }
 
   // Mostly on straights: only with a long fast stretch ahead and nobody in the way
   #useNitro(me, car, target, road) {
     const { nitro, config, mud } = car;
-    const grabbed = this.sim.dangers.find((d) => d.car === this.car);
-    if (grabbed && this.#notices(grabbed.noticed)) return grabbed.time < 1.3; // its only way out
+    if (this.choice?.act === 'wait') return false;
     if (mud > 0.3 || this.mistake || this.skill.nitro <= 0) return false;
     if (this.follow < 200 || Math.abs(me.lateral) > this.sim.track.halfWidth) return false;
     if (!nitro.active && nitro.fuel < this.nitroFrom) return false;
@@ -181,10 +187,10 @@ class Driver {
     const speed = Math.max(me.speed, 0);
     const look = 8 + speed * 0.7;
     const ideal = rivals.line.lateralAt(me.s + look);
-    const limit = track.halfWidth - config.roadEdge;
+    const gap = this.#toMonster(me);
+    const limit = gap !== null && gap < 40 + speed * 1.6 ? sim.monster.gapHalf - CAR.half - 0.35 : track.halfWidth - config.roadEdge;
     const horizon = clamp(speed * 1.9, 28, 105);
 
-    const dangers = sim.dangers.filter((d) => d.car === null); // not a hand after one car
     const others = [];
     for (const o of rivals.traffic) {
       if (o.i === this.car) continue;
@@ -219,7 +225,6 @@ class Driver {
         sum += depth * config.mudDislike * (0.6 + skill.cornering * 0.6);
       }
       if (this.block) sum += Math.abs(c - this.block.lateral) * 1.6;
-      for (const d of dangers) sum += this.#danger(d, me, speed, c);
       if (mistake?.lateral !== undefined) sum += Math.abs(c - mistake.lateral) * 9;
       return sum;
     };
@@ -229,10 +234,9 @@ class Driver {
       const sum = cost(c);
       if (sum < least) { least = sum; best = c; }
     }
-    if (mistake?.wide) best = mistake.lateral;
+    if (mistake?.wide && gap === null) best = mistake.lateral;
     this.wanted = best - ideal;
     this.follow = this.#followSpeed(me, others, best, speed);
-    for (const d of dangers) this.follow = Math.min(this.follow, this.#dangerSpeed(d, me, speed, best));
   }
 
   // Slow down for anything still in the way of the chosen place.
@@ -272,44 +276,50 @@ class Driver {
     this.stats.blocks += 1;
   }
 
-  // --- Danger areas on the road ({ s, reach, left, right, time }): see monster/monster.js ---
+  // --- The monster: see monster/monster.js ---
 
-  #danger({ s, reach, left, right, time, noticed }, me, speed, c) {
-    if (!this.#notices(noticed)) return 0;
-    const d = this.sim.track.delta(me.s, s);
-    if (d < -reach - 3 || d > 120) return 0;
-    const arrive = (d - reach - 3) / Math.max(speed, 5);
-    const leave = (d + reach + 3) / Math.max(speed, 5);
-    if (leave < time - 0.25 || arrive > time + 1.6) return 0;
-    const inside = Math.min(c - left, right - c) + CAR.half + 0.7;
-    return inside > 0 ? 25 + inside * 12 : 0;
+  // Metres to go to the space between its legs, or null if it is far away or not there
+  #toMonster(me) {
+    const { monster } = this.sim;
+    if (!monster.active) return null;
+    const before = monster.before(me.s);
+    return before > -10 && before < 170 ? before : null;
   }
 
-  // Too late to steer round it: brake, or keep going if already past.
-  #dangerSpeed({ s, reach, left, right, time, noticed }, me, speed, chosen) {
-    if (!this.#notices(noticed)) return Infinity;
-    const d = this.sim.track.delta(me.s, s);
-    if (d < 0 || d > 110) return Infinity;
-    const at = Math.min(chosen - left, right - chosen) + CAR.half + 0.3;
-    const now = Math.min(me.lateral - left, right - me.lateral) + CAR.half + 0.3;
-    const move = now > 0 ? now / this.config.crossSpeed : 0;
-    if (at <= 0 && move < Math.max(time, d / Math.max(speed, 5))) return Infinity;
-    if ((d + reach + 3) / Math.max(speed, 5) < time) return Infinity;
-    return Math.sqrt(2 * 20 * Math.max(0, d - reach - 4));
+  // Once per attack, after a moment: speed through or stop in front of the red area.
+  // Bad judges sometimes choose what cannot work, or don't see it at all.
+  #judgeAttack(me, dt) {
+    const { monster } = this.sim;
+    const { danger } = monster;
+    if (!danger || danger.kind === 'kick') { this.choice = null; return; }
+    if (this.choice?.attack !== danger) this.choice = { attack: danger, act: null, in: Math.min(monster.config.reaction * 0.9, 0.12 + this.skill.reaction * 0.5) };
+    if (this.choice.act || (this.choice.in -= dt) > 0) return;
+    const { nitro } = this.sim.cars[this.car];
+    const c = { before: monster.before(me.s), lateral: me.lateral, speed: Math.max(0, me.speed), fuel: nitro.fuel, boost: nitro.level };
+    if (danger.kind === 'stomp') { this.choice.act = 'run'; return; }
+    if (c.before > 170) return; // decide when closer
+    if (c.before < monster.config.safeFront) { this.choice.act = 'ignore'; return; }
+    const left = danger.warning - danger.t + monster.config.reaction; // it has reacted already
+    const run = monster.canRun(c, left);
+    const right = this.random() < this.skill.dodging * this.style.care;
+    const best = run ? 'run' : 'wait';
+    this.choice.act = right ? best : this.random() < 0.5 ? 'ignore' : run ? 'wait' : 'run';
+    if (!right) this.stats.misjudged += 1;
   }
 
-  // Each warning is noticed or missed once.
-  #notices(warning) {
-    if (!warning) return true;
-    if (!warning.has(this.car)) warning.set(this.car, this.random() < this.skill.dodging * this.style.care);
-    return warning.get(this.car);
+  // Speed allowed by that choice
+  #monsterSpeed(me) {
+    const { monster } = this.sim;
+    if (this.choice?.act !== 'wait') return Infinity;
+    const room = monster.before(me.s) - monster.config.attackRange - 6;
+    return room < -3 ? Infinity : Math.sqrt(2 * 24 * Math.max(0, room));
   }
 
   // --- Mistakes ---
 
   #maybeMistake(me) {
     const { rivals: { line, traffic }, sim: { track, mud }, skill, style, config } = this;
-    if (this.mistake || me.speed < 15) return;
+    if (this.mistake || me.speed < 15 || this.#toMonster(me) !== null) return;
     // Once for every place that needs care: a braking zone or a muddy section
     const here = line.read(this.middle, me.s);
     const ahead = line.read(this.middle, me.s + 45);
@@ -348,6 +358,7 @@ class Driver {
       this.reverse = 1.1;
       this.reverseSteer = Math.sign(me.lateral) || 1;
     }
+    if (this.choice?.act === 'wait') { this.still.time = 0; this.slow = 0; }
     if (this.still.s === null || Math.abs(sim.track.delta(this.still.s, me.s)) > 7) this.still = { s: me.s, time: 0 };
     else this.still.time += dt;
     this.missed = sim.race.players[this.car].missedGate || sim.race.players[this.car].wrongWay ? this.missed + dt : 0;
@@ -366,6 +377,7 @@ class Driver {
     this.offset = null;
     this.mistake = null;
     this.block = null;
+    this.choice = null;
     this.follow = Infinity;
   }
 }

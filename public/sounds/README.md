@@ -21,7 +21,7 @@ Played once:
 - `splash`: hitting a puddle of mud
 - `crash_car`, `crash_barrier`, `crash_wall`, `crash_tree`, `crash_truck`
 - `truck_horn`
-- `monster_step`, `monster_roar`, `monster_slam`, `monster_sweep`, `monster_warning` (you are its target)
+- `monster_step`, `monster_roar`, `monster_slam`, `monster_sweep`, `monster_breath` (about 2 s of fire), `monster_warning` (an attack begins)
 - `car_crush` (destroyed by the monster), `car_back` (back on the track), `near_miss`
 - `beep` (countdown), `go`, `checkpoint`, `lap`, `finish`, `missed`
 

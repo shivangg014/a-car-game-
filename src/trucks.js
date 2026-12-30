@@ -39,6 +39,7 @@ class Truck {
     this.honks = 0; // how often it has sounded its horn
     this.honkWait = 0;
     this.wrecked = 0; // seconds since the monster smashed it, or 0
+    this.flying = null; // { vx, vz, up, lift, spin, roll } after a kick
     this.poses = this.#poses();
     this.previous = this.poses;
   }
@@ -63,17 +64,29 @@ class Truck {
     });
   }
 
+  // Kicked through the air, then lying still
+  fly(dt) {
+    this.previous = this.poses;
+    const f = this.flying;
+    if (f.lift <= 0 && f.up < 0) return;
+    f.up -= 20 * dt;
+    f.lift = Math.max(0, f.lift + f.up * dt);
+    f.roll += f.spin * dt;
+    this.poses = this.poses.map((p) => ({ ...p, x: p.x + f.vx * dt, z: p.z + f.vz * dt, lift: f.lift, roll: f.roll }));
+  }
+
   freshPoses() {
     this.poses = null;
     return this.#poses();
   }
 
   move(dt) {
+    if (this.flying) { this.fly(dt); return; }
     this.previous = this.poses;
     if (this.wrecked) return;
     this.s = this.track.wrap(this.s + this.speed * dt);
-    const target = this.side * this.config.laneOffset;
-    const moving = this.signal === 0 || this.signalTime > this.config.signalSeconds;
+    const target = this.side * (this.narrow ?? this.config.laneOffset);
+    const moving = this.narrow || this.signal === 0 || this.signalTime > this.config.signalSeconds;
     if (moving) {
       const step = this.config.laneChangeSpeed * dt * clamp(this.speed / 6, this.speed > 0.5 ? 0.5 : 0, 1);
       this.lateral += clamp(target - this.lateral, -step, step);
@@ -121,6 +134,28 @@ export class Trucks {
     truck.braking = false;
   }
 
+  // The monster's foot sends it off the road, away from oncoming cars.
+  kick(truck, { along, side, up }) {
+    if (!truck.wrecked) this.wreck(truck);
+    const { heading } = truck.poses[0];
+    const [sin, cos] = [Math.sin(heading), Math.cos(heading)];
+    const out = truck.side * side;
+    truck.flying = { vx: sin * along - cos * out, vz: cos * along + sin * out, up, lift: 0, spin: (truck.side * Math.PI * 10) / (2 * up), roll: 0 }; // lands on its side
+  }
+
+  // Close to the monster: keep to the gap between its legs, and stop for an attack.
+  #passMonster(truck) {
+    const { monster, track, config } = this;
+    truck.narrow = null;
+    if (!monster?.active) return Infinity;
+    const before = track.delta(truck.s, monster.place.s);
+    if (before < -truck.length - 8 || before > 110) return Infinity;
+    truck.narrow = monster.gapHalf - truck.parts[0].width / 2 - 0.45;
+    const { attackRange } = monster.config;
+    const stop = monster.danger && before > attackRange + 1 ? attackRange + 4 : null;
+    return stop === null ? Infinity : Math.sqrt(2 * config.braking * 0.8 * Math.max(0, before - stop));
+  }
+
   // A smashed truck lies there for a while. Then it starts again far from every car.
   #rest(truck, cars, dt) {
     truck.wrecked += dt;
@@ -129,6 +164,7 @@ export class Trucks {
     for (let k = 0; k < 40; k++) {
       const s = track.wrap(truck.s + track.length * (0.3 + 0.4 * ((k * 0.618) % 1)));
       const clear = this.list.every((o) => o === truck || Math.abs(track.delta(o.s, s)) > minGap + 20)
+        && !this.monster?.keepsAway(s)
         && cars.every((car) => { const d = track.delta(s, track.nearest(car.x, car.z).s); return d > 60 || d < -320; });
       if (!clear) continue;
       truck.place(s, truck.side);
@@ -140,7 +176,7 @@ export class Trucks {
 
   // Is a round thing at x, z touching the truck?
   touches(truck, x, z, radius) {
-    return truck.poses.some((pose, i) => {
+    return !(truck.flying?.lift > 1.5) && truck.poses.some((pose, i) => {
       const { length, width } = truck.parts[i];
       const [sin, cos] = [Math.sin(pose.heading), Math.cos(pose.heading)];
       const [dx, dz] = [x - pose.x, z - pose.z];
@@ -172,6 +208,7 @@ export class Trucks {
       const gap = track.wrap(other.s - other.length - truck.s);
       if (gap < c.minGap * 2) target = Math.min(target, Math.max(0, other.speed + (gap - c.minGap) * 0.25));
     }
+    target = Math.min(target, this.#passMonster(truck));
     // Brake for a slow car in the way, and sound the horn.
     truck.honkWait -= dt;
     let blocked = false;
@@ -214,6 +251,7 @@ export class Trucks {
       }
       return;
     }
+    if (truck.narrow) return; // no lane changes near the monster
     truck.nextChange -= dt;
     const stuck = truck.blockedTime > c.blockedPatience; // a car is parked in front of it
     if ((truck.nextChange > 0 && !stuck) || !this.#laneFree(truck, -truck.side, cars)) return;
@@ -245,6 +283,7 @@ export class Trucks {
     let hardest = null;
     const near = car.config.collisionRadius + 9;
     for (const truck of this.list) {
+      if (truck.flying?.lift > 1.5) continue; // over their heads
       truck.poses.forEach((pose, p) => {
         if (Math.hypot(pose.x - car.x, pose.z - car.z) > near) return;
         for (let i = 0; i < 3; i++) {

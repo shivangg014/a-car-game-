@@ -4,7 +4,7 @@ Two-player split-screen 3D racing game for the browser (Chrome on macOS).
 Three.js + Vite + plain JavaScript modules. No game engine or physics library. Models and sounds are made in code;
 textures and the day and sunset skies are CC0 photos in `public/` (sources in `public/CREDITS.md`).
 A 4 km hilly lap with two tunnels, two muddy sections, trucks, solid trees, 8 flagged checkpoints, 3 times of day and 3-5 laps.
-Up to 6 AI rivals (3 difficulties) and a 45 m monster that attacks the road from lap 2.
+Up to 6 AI rivals (3 difficulties) and a 58 m monster that stands over the road, one leg on each side, from 15 s into the race.
 
 ## Run
 
@@ -44,8 +44,9 @@ Simulation (no rendering or browser code, so it runs in Node):
 - `src/trucks.js`: truck types, driving, lane changes, horn, collisions, safe reset places
 - `src/race.js`: countdown, checkpoints, split times, laps, positions, reset location, winner, race events
 - `src/mud.js`: where mud is and what it does to a car
-- `src/racingLine.js`, `src/rivals.js`: AI drivers: racing line, braking, overtaking, avoiding cars, trucks and the monster's attacks
-- `src/monster/monster.js`: the monster's behaviour: walking, choosing fair attacks that leave a way past, hits, near misses
+- `src/racingLine.js`, `src/rivals.js`: AI drivers: racing line, braking, overtaking, avoiding cars and trucks, running or waiting when the monster attacks
+- `src/monster/monster.js`: the monster's behaviour: dropping into a zone, choosing a fair moment to attack, hits, close calls, stamping, kicking trucks, solid legs
+- `src/monster/monsterPlaces.js`: its zones, what the scenery keeps clear for it, the boulders beside its feet
 - `src/random.js`: repeatable random numbers
 
 Presentation (reads the simulation, never changes it):
@@ -67,9 +68,10 @@ Presentation (reads the simulation, never changes it):
 - `src/mudMesh.js`, `src/tyreTracks.js`: mud surface, tyre tracks in and after it
 - `src/nameTags.js`: rivals' names; `src/car/carLook.js`, `carLivery.js`, `carFar.js`: who drives what, and the light distant car
 - `src/monster/`: `monsterShape.js` (joints and rock), `monsterPose.js` (poses worked out each frame so hands land where
-  the simulation says), `lavaRock.js` (material), `monsterModel.js` (puts it together, or plays `monster.glb`), `monsterEffects.js`
-- `src/attackMarker.js`: red danger area, then cracked ground; `src/car/carWreck.js`: crushed car
-- `src/slowMotion.js`: draws one player's view from the recent past; the race itself never slows
+  the simulation says), `lavaRock.js` (material), `monsterModel.js` (puts it together, or plays `monster.glb`), `monsterEffects.js`,
+  `rockWall.js` (boulders)
+- `src/attackMarker.js`: red danger area, the blow passing over it, then cracked ground; `src/car/carWreck.js`: crushed car
+- `src/slowMotion.js`: draws one player's view from the recent past, after a wreck or a close call; the race itself never slows
 - `src/chaseCamera.js`: follow camera
 - `src/hud.js`, `src/minimap.js`: on-screen race information
 - `src/screens.js`: sound gate, start screen, pause and results dialog, moving through menus
@@ -84,7 +86,7 @@ Glue:
 
 - `src/main.js`: main loop and game states (gate, menu, racing, paused, results)
 - `src/input.js`: gamepads and keyboard, turned into one control object per player, and menu controls
-- `test/`: simulation and sound tests, the autopilot they use, and `closeup.js` (console helpers: place cameras, `liveFps()`)
+- `test/`: simulation and sound tests, the autopilot they use, `escape.js` (a driver who runs or waits when the monster attacks), and `closeup.js` (console helpers: place cameras, `liveFps()`)
 
 ## Rules to keep
 
@@ -104,11 +106,19 @@ Glue:
 - After moving a checkpoint, run the tests: one checks that cutting across the grass never pays.
 
 - `simulation.cars` holds the cars racing now (0 and 1 are the players), `simulation.allCars` always all 8. Models exist for all 8.
-- The monster decides hits in the simulation from places on the road; its model follows. A new attack must leave a free
-  strip of road: `test/monster.test.js` drives past every attack at top speed in every zone.
+- The monster decides hits in the simulation from places on the road, measured as metres "before" it; its model follows.
+- Every attack covers the whole road from `safeFront` to `attackRange`. Between its legs and just behind is always safe,
+  except from a stamp on a car that has stopped there.
+- An attack may only begin when every car can either get through its legs in time (`canRun`) or stop before the red area
+  (`canWait`), allowing for a person's reaction and for slower cars in front. If not, it waits, or warns for longer.
+  `test/monster.test.js` proves this with real driving in every zone. Run it after changing car speed, braking, nitro,
+  zones or anything in `CONFIG.monster`.
+- A zone needs a gentle road from 45 m before to 20 m behind, no tunnel or mud, and no checkpoint within 50 m before it.
+- `monster.keepsAway(s)`: no car may be put back there.
+- The model is built 45 m tall and drawn `monster.scale` times larger; poses are worked out in the model's own metres.
 - `monster.takeEvents()` and `takeReturned()` are read once per frame in `main.js` and passed to view, sound and HUD.
 - Effects must depend only on their start values and `effects.time`, or slow motion breaks. Anything new that moves
-  must be added to the `SlowMotion` list in `view.js`.
+  must be added to the `SlowMotion` list in `view.js`, and must set its whole rotation each frame, not just one angle.
 - Only the two players have a real headlight; rivals use road decals.
 
 ## Conventions
@@ -128,8 +138,8 @@ It gets the lights on the road, flames and damage, but not the code-built wing, 
 
 ## Using a downloaded monster
 
-Save it as `public/models/monster.glb` and reload. It is scaled to `CONFIG.monster.height` and should face +Z. Animations
-are found by name: idle, walk, roar, slam, sweep, grab. Each blow is taken to land half way through its clip. Hits still
+Save it as `public/models/monster.glb` and reload. It is scaled to `CONFIG.monster.height`, should face +Z and stand with
+its feet about 17 m apart. Animations are found by name: idle, roar, slam, sweep, breath, stomp. Each blow is taken to land half way through its clip. Hits still
 follow the red area, so clips whose hand lands elsewhere will look slightly off.
 
 ## Looks
@@ -145,6 +155,8 @@ All generated. To use a recording, drop a file into `public/sounds` under a name
 
 ## Known limits
 
+- Boulders stay beside each monster zone all race, so they show where it can appear, not where it is. The rows reach
+  57-67 m from the road; a longer way round is possible but far slower than waiting.
 - A player hit by the monster returns at the last checkpoint, which can cost up to about 30 s.
 - Rivals still driving when both players finish get an estimated time, marked in the results.
 - Bushes and leaves are not solid; trunks, posts, barriers, walls and trucks are.

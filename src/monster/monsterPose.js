@@ -1,7 +1,8 @@
 // Moves the giant's bones. Everything comes from the simulated Monster: planted feet stay where
 // they are, and a striking hand is exactly where the simulation says it hits.
 //
-// Bones are not nested: each gets its own place and turn in the space of the body.
+// Bones are not nested: each gets its own place and turn in the space of the body, whose unit is
+// CONFIG.monster.scale metres.
 import * as THREE from 'three';
 import { ARMS, BONE, BONES, HAND, LEGS, TORSO } from './monsterShape.js';
 
@@ -26,6 +27,7 @@ export class MonsterPose {
     this.monster = monster;
     this.track = track;
     this.groundAt = groundAt;
+    this.scale = monster.config.scale;
     this.bones = BONES.map(({ at }) => ({ position: at.clone(), quaternion: new THREE.Quaternion() }));
     this.time = 0;
     this.body = { lean: 0.2, twist: 0, crouch: 1, x: 0, z: 0, roll: 0, look: 0, nod: 0, jaw: 0.1, rise: 0 };
@@ -46,14 +48,14 @@ export class MonsterPose {
     const { monster: m } = this;
     const [sin, cos] = [Math.sin(m.heading), Math.cos(m.heading)];
     const [dx, dz] = [x - m.x, z - m.z];
-    return V(dx * cos - dz * sin, y - this.ground - this.body.rise, dx * sin + dz * cos);
+    return V((dx * cos - dz * sin) / this.scale, (y - this.ground) / this.scale - this.body.rise, (dx * sin + dz * cos) / this.scale);
   }
 
   update(dt) {
     const { monster: m, body } = this;
     this.time += dt;
     this.ground = this.groundAt(m.x, m.z);
-    body.rise = m.state === 'rising' ? -47 * (1 - smooth(m.time / m.config.riseSeconds)) : 0;
+    body.rise = m.air / this.scale; // height above the ground
     const want = this.#wanted();
     const strike = m.attack ? this.#attackPose(m.attack, want, dt) : null;
     const rate = 1 - Math.exp(-dt * (strike?.fast ? 13 : 3.2));
@@ -69,88 +71,106 @@ export class MonsterPose {
     const breath = Math.sin(t * 1.25);
     const want = {
       lean: 0.2 + breath * 0.018, twist: Math.sin(t * 0.37) * 0.07, crouch: 1 + breath * 0.18, x: Math.sin(t * 0.52) * 0.5, z: 0, roll: Math.sin(t * 0.52) * 0.02,
-      look: Math.sin(t * 0.31) * 0.35, nod: 0.12, jaw: 0.1 + 0.05 * breath, spread: 0, sway: 0, raise: 0,
+      look: Math.sin(t * 0.31) * 0.35, nod: 0.12, jaw: 0.1 + 0.05 * breath, spread: 0,
     };
-    if (m.state === 'walking') {
-      const swing = m.swing ? (m.swing.foot ? -1 : 1) * Math.sin(Math.PI * m.swing.t) : 0;
-      Object.assign(want, { lean: 0.27, twist: swing * 0.14, x: -swing * 1.5, roll: swing * 0.05, crouch: 1.7 - Math.abs(swing) * 1.1, look: -swing * 0.08, sway: swing });
-    }
     if (m.state === 'roar') {
       const u = m.time / m.config.roarSeconds;
-      const out = smooth(u / 0.22) * (1 - smooth((u - 0.78) / 0.22));
-      Object.assign(want, { lean: mix(0.3, -0.16, out), crouch: mix(2.2, 0.4, out), nod: mix(0.2, -0.5, out), jaw: 0.95 * out + Math.sin(t * 34) * 0.03 * out, look: Math.sin(t * 5) * 0.12 * out, spread: out });
+      const landed = 1 - smooth(u / 0.25); // knees bend as it hits the ground
+      const out = smooth((u - 0.12) / 0.22) * (1 - smooth((u - 0.78) / 0.22));
+      Object.assign(want, { lean: mix(0.3, -0.16, out) + landed * 0.35, crouch: mix(2.2, 0.4, out) + landed * 5, nod: mix(0.2, -0.5, out), jaw: 0.95 * out + Math.sin(t * 34) * 0.03 * out, look: Math.sin(t * 5) * 0.12 * out, spread: out });
     }
-    if (m.state === 'rising') Object.assign(want, { lean: 0.45, crouch: 3, spread: 0.5, nod: -0.1, jaw: 0.5 });
+    if (m.state === 'dropping') Object.assign(want, { lean: 0.35, crouch: 0.5, spread: 0.8, nod: 0.4, jaw: 0.7 });
+    if (m.state === 'leaping') Object.assign(want, m.air > 0.01 ? { lean: 0.05, crouch: 0, spread: 0.3 } : { lean: 0.6, crouch: 6.5, nod: -0.2 });
     return want;
   }
 
-  // Returns what the striking arm does: { arm, wrist, fingers, palm, curl, fast }
+  // Bends the body, and returns what the striking arms do: { fast, arms: { index: { wrist, fingers, palm, curl, exact, rate } } }
   #attackPose(a, want, dt) {
-    const { track, monster: m } = this;
-    const spot = (s, lateral, y) => { const p = track.pointAt(s, lateral); return this.local(p.x, p.y + y, p.z); };
-    const away = spot(a.s, 8, 0).sub(spot(a.s, 0, 0)).setY(0).normalize(); // across the road, away from the body
-    const along = spot(a.s + 5, 0, 0).sub(spot(a.s, 0, 0)).setY(0).normalize();
-    const middle = this.local(a.x, a.y, a.z);
-    if (this.strikeOf !== a) {
-      this.strikeOf = a;
-      const x = a.kind === 'sweep' ? spot(a.s - a.direction * a.reach, 0, 0).x : middle.x;
-      this.strikeArm = x >= 0 ? 0 : 2; // upper left or upper right
-      this.from = null;
-    }
-    const arm = this.strikeArm;
-    const { side } = ARMS[arm];
     const before = a.t - a.warning; // negative until the blow
-    const down = clamp(1 + before / STRIKE); // 0 to 1 while the hand comes down
-    const back = clamp((a.warning + (a.over || 9) - a.t) / 0.9); // 1, then to 0 while it returns
-    const out = { arm, fast: before > -STRIKE && back > 0.6, exact: 0, curl: 0.2 };
-
-    let goal; // where the wrist has to be at the blow
-    if (a.kind === 'slam') {
-      out.fingers = middle.clone().setY(0).normalize();
-      out.palm = DOWN.clone();
-      goal = middle.clone().addScaledVector(out.fingers, -HAND).setY(middle.y + 1.5);
-      out.raised = middle.clone().multiplyScalar(0.42).add(V(side * 4, 37, 0));
-      out.curl = before < 0 ? 0.05 : 0.3;
-    } else if (a.kind === 'sweep') {
-      const at = a.struck ? a.at ?? 0 : -a.direction * a.reach;
-      const tip = a.left < -4 ? a.right : a.right - 0.3; // fingertips at the end of the danger area
-      goal = spot(a.s + at, tip - 6.3, 1.9);
-      out.fingers = spot(a.s + at, tip, 1.7).sub(goal).normalize();
-      out.palm = along.clone().multiplyScalar(a.direction);
-      out.raised = goal.clone().addScaledVector(along, -a.direction * 5).add(V(0, 11, 0)).addScaledVector(away, -3);
-      out.low = a.left < -4;
-      out.curl = 0.35;
-      want.twist = mix(-0.2, 0.2, a.struck ? a.progress ?? 0 : 0) * (spot(a.s + 5, 0, 0).x > middle.x ? 1 : -1) * a.direction;
-    } else {
-      const car = this.monster.sim.cars[a.target];
-      const lift = a.carrying ? car.lift : 0;
-      const over = a.carrying || (a.struck && car.held) ? this.local(car.x, car.y + lift, car.z) : middle;
-      out.fingers = V(0, -1, 0).addScaledVector(away, 0.35).normalize();
-      out.palm = away.clone().negate();
-      goal = over.clone().addScaledVector(out.fingers, -4.2).add(V(0, 0.9, 0)).addScaledVector(away, 0.9);
-      out.raised = goal.clone().add(V(0, 13 - 5 * clamp(a.t / a.warning), 0));
-      out.curl = a.carrying ? 1.05 : a.struck ? (a.hit.size ? 0.1 : 1) : -0.25 + 0.15 * Math.sin(a.t * 9);
-      out.follow = true;
-    }
-
-    // Bend far enough for the arm to reach; the more the further away
-    const need = this.#reachFor(goal, arm);
+    const over = a.warning + a.active + a.open;
     const wind = smooth(a.t / (a.warning * 0.6));
-    const effort = before < -STRIKE ? wind * (a.kind === 'grab' ? 0.75 : 0.35) : mix(0.35, 1, down) * back;
-    const twist = clamp(middle.x * 0.02, -0.35, 0.35) - side * 0.12 * (before < -STRIKE ? -wind : back);
-    Object.assign(want, {
-      lean: mix(before < -STRIKE && a.kind === 'slam' ? 0.02 : 0.25, need.lean, effort), crouch: mix(1, need.crouch, effort),
-      x: need.x * effort, z: need.z * effort, twist: want.twist + twist, look: clamp(Math.atan2(middle.x, middle.z), -0.7, 0.7), nod: 0.35, jaw: before > -0.5 && before < 0.5 ? 0.8 : 0.35,
-    });
-    if (before > -STRIKE && before < 0.05) Object.assign(this.body, { lean: mix(this.body.lean, want.lean, down * 0.5), crouch: mix(this.body.crouch, want.crouch, down * 0.5), x: mix(this.body.x, want.x, down * 0.5), z: mix(this.body.z, want.z, down * 0.5) });
-
-    if (before < -STRIKE) { out.wrist = out.raised; out.rate = a.kind === 'grab' ? 6 : 3.6; } else if (before < 0) {
-      this.from ??= this.arms[arm].wrist.clone();
-      out.wrist = this.from.clone().lerp(goal, down ** 2.2);
-      out.exact = 1;
-    } else if (back >= 1) { out.wrist = goal; out.exact = 1; } else out.release = 1 - back;
-    if (!out.wrist && dt) out.wrist = null;
+    const down = clamp(1 + before / STRIKE); // 0 to 1 while the hand comes down
+    const back = clamp((over - a.t) / 0.6); // 1, then to 0 while it returns
+    const out = { fast: before > -STRIKE && back >= 1, arms: {} };
+    if (a.kind === 'slam') this.#slam(a, want, out, { before, wind, down, back });
+    else if (a.kind === 'sweep') this.#sweep(a, want, out, { before, wind, down, back });
+    else if (a.kind === 'breath') this.#breathe(a, want, { before, wind });
+    else { // stomp or kick: lean over the other leg
+      const lifted = Math.min(1, this.monster.feet[a.foot].lift / 4);
+      const side = a.foot ? 1 : -1;
+      Object.assign(want, { x: side * 2.4 * lifted, roll: -side * 0.1 * lifted, crouch: 1.2, lean: 0.32, nod: 0.75, look: 0, jaw: 0.5 });
+      out.fast = before > -0.3 && before < 0.2;
+    }
+    if (dt && before > -STRIKE && before < 0.05) for (const key of ['lean', 'crouch', 'x', 'z']) this.body[key] = mix(this.body[key], want[key], down * 0.5);
     return out;
+  }
+
+  // Place on the road some metres in front of it
+  #spot(before, lateral, y = 0) {
+    const p = this.track.pointAt(this.monster.place.s - before, lateral);
+    return this.local(p.x, p.y + y, p.z);
+  }
+
+  // Where an arm is on its way up, down, in the ground and back
+  #strikeArm(arm, out, { before, down, back }, goal, raised, look, dtRate = 4.5) {
+    const strike = { ...look, exact: 0, rate: dtRate };
+    if (before < -STRIKE) { strike.wrist = raised; this.arms[arm].from = null; } else if (before < 0) {
+      this.arms[arm].from ??= this.arms[arm].wrist.clone();
+      strike.wrist = this.arms[arm].from.clone().lerp(goal, down ** 2.2);
+      strike.exact = 1;
+    } else if (back >= 1) { strike.wrist = goal; strike.exact = 1; } else return; // on its way back
+    out.arms[arm] = strike;
+  }
+
+  // Bend far enough for the arm to reach; the more the further away
+  #bendTo(goal, arm, want, { before, wind, down, back }, first) {
+    const need = this.#reachFor(goal, arm);
+    const effort = before < -STRIKE ? wind * 0.3 : mix(0.3, 1, down) * back;
+    Object.assign(want, { lean: mix(before < -STRIKE ? first : 0.25, need.lean, effort), crouch: mix(1, need.crouch, effort), x: need.x * effort, z: need.z * effort, nod: 0.4, jaw: before > -0.5 && before < 0.5 ? 0.85 : 0.35 });
+  }
+
+  // Both hands high above its head, then into the road
+  #slam(a, want, out, phase) {
+    const { hand } = this.monster.config.slam;
+    for (const arm of [0, 2]) {
+      const { side } = ARMS[arm];
+      const middle = this.#spot(a.before, side * hand);
+      const fingers = V(-side * 0.12, -0.25, 1).normalize();
+      const goal = middle.clone().addScaledVector(fingers, -HAND).setY(middle.y + 1.5);
+      if (arm === 0) this.#bendTo(goal, arm, want, phase, -0.12);
+      this.#strikeArm(arm, out, phase, goal, V(side * 6, 48, 5), { fingers: phase.before < -STRIKE ? V(0, 1, 0.3).normalize() : fingers, palm: phase.before < -STRIKE ? V(0, 0, 1) : DOWN.clone(), curl: phase.before < 0 ? 0.15 : 0.5 });
+    }
+    want.x = 0;
+    want.twist = 0;
+    want.look = 0;
+  }
+
+  // One arm low over the whole road, tearing it up as it goes
+  #sweep(a, want, out, phase) {
+    const { direction } = a;
+    const arm = direction > 0 ? 2 : 0; // from its own side to the other
+    const at = a.struck ? a.at ?? 0 : direction * a.left;
+    const wrist = this.#spot(a.before - 6, at * 0.85, 2.6);
+    const tip = this.#spot(a.before + 4, at, 1.6);
+    const fingers = tip.clone().sub(wrist).normalize();
+    this.#bendTo(wrist, arm, want, phase, 0.3);
+    want.twist = clamp(wrist.x * 0.045, -0.6, 0.6) * (phase.before < -STRIKE ? phase.wind : phase.back);
+    want.look = clamp(at * 0.03, -0.4, 0.4);
+    const raised = wrist.clone().add(V(-direction * 4, 13, -6));
+    this.#strikeArm(arm, out, phase, wrist, raised, { fingers, palm: V(direction, 0, 0), curl: 0.3, low: true });
+  }
+
+  // Head down, mouth open: monsterEffects.js draws the fire from here
+  #breathe(a, want, { before, wind }) {
+    const burning = before >= 0 && before < a.active;
+    const head = this.bones[BONE.head].position;
+    const reach = burning ? mix(a.from + 8, a.to - 6, 0.5 + 0.5 * Math.sin(before * 7 - 1.4)) : a.to - 8;
+    const pitch = Math.atan2(head.y, reach / this.scale - head.z);
+    const lean = burning ? 0.62 : before < 0 ? mix(0.2, -0.1, wind) : 0.4;
+    Object.assign(want, {
+      lean, crouch: burning ? 4.5 : 1.5, nod: before < -0.35 ? mix(0.12, -0.35, wind) : (pitch - lean * 0.11) / 0.9, look: burning ? Math.sin(before * 9) * 0.16 : 0,
+      jaw: before > -0.35 && before < a.active ? 1.05 : 0.25 + 0.35 * wind, spread: before < a.active ? 0.45 * wind : 0, twist: 0,
+    });
   }
 
   // How far to bend, crouch and step towards a place so that an arm reaches it
@@ -225,13 +245,12 @@ export class MonsterPose {
       const hip = leg.hip.clone().sub(TORSO.pelvis).applyQuaternion(f.qp).add(f.pelvis);
       const foot = m.feet[i];
       const sole = this.local(foot.x, this.groundAt(foot.x, foot.z) + foot.lift, foot.z);
-      if (m.state === 'rising') sole.y = 0;
       const ankle = sole.add(V(0, leg.ankle.y, 0));
       const { joint, end } = this.#bend(hip, ankle, thigh, shin, V(leg.side * 0.35, 0, 1));
       const across = V(1, 0, 0);
       this.#set(`thigh${i}`, hip, turnFrom(bindThigh, frame(joint.clone().sub(hip), across)));
       this.#set(`shin${i}`, joint, turnFrom(bindShin, frame(end.clone().sub(joint), across)));
-      const tilt = m.swing?.foot === i ? Math.sin(Math.PI * m.swing.t) * (m.swing.t < 0.5 ? 0.4 : -0.15) : 0;
+      const tilt = m.air > 1 ? 0.5 : m.swing?.foot === i ? Math.sin(Math.PI * m.swing.t) * (m.swing.t < 0.5 ? 0.4 : -0.15) : 0;
       this.#set(`foot${i}`, end, new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), tilt));
     });
   }
@@ -248,29 +267,28 @@ export class MonsterPose {
       const rest = arm.wrist.clone().sub(TORSO.chest).applyQuaternion(f.qc).add(f.chest);
       const phase = t * 0.9 + i * 1.7;
       rest.add(V(side * (0.6 + Math.sin(phase) * 0.35), Math.sin(phase * 1.3) * 0.4, Math.cos(phase) * 0.6 - (lower ? 0 : 1.5)));
-      rest.add(V(0, lower ? 0 : Math.abs(want.sway) * 1.2, -side * want.sway * (lower ? 1.8 : 5)));
       if (want.spread) rest.add(V(side * (lower ? 6 : 8), lower ? 5 : 17, lower ? 3 : 4).multiplyScalar(want.spread));
       rest.y = Math.max(rest.y, (lower ? 5 : 6.8) - this.body.rise);
       const goal = { wrist: rest, fingers: V(-side * 0.12 + side * 0.5 * want.spread, -1 + want.spread * 1.5, 0.15).normalize(), palm: V(-side * (1 - want.spread), 0, 0.5 + want.spread), curl: 0.55 + 0.12 * Math.sin(phase * 0.8) - want.spread * 0.5 };
       let rate = 1 - Math.exp(-dt * 4);
-      if (strike?.arm === i) {
-        if (strike.exact) { state.wrist.copy(strike.wrist); rate = 1 - Math.exp(-dt * 22); } else if (strike.wrist) { goal.wrist = strike.wrist; rate = 1 - Math.exp(-dt * strike.rate); }
-        if (!strike.release) Object.assign(goal, { fingers: strike.fingers, palm: strike.palm, curl: strike.curl });
-        if (strike.exact) goal.wrist = strike.wrist;
-      } else if (strike && !lower) goal.wrist.add(V(side * 3, 4, -3)); // the other arm balances
+      const blow = strike?.arms[i];
+      if (blow) {
+        if (blow.exact) state.wrist.copy(blow.wrist);
+        rate = 1 - Math.exp(-dt * (blow.exact ? 22 : blow.rate));
+        Object.assign(goal, { wrist: blow.wrist, fingers: blow.fingers, palm: blow.palm, curl: blow.curl });
+      } else if (m.attack?.kind === 'sweep' && !lower) goal.wrist.add(V(side * 3, 4, -3)); // the other arm balances
       state.wrist.lerp(goal.wrist, rate);
       state.fingers.lerp(goal.fingers, rate).normalize();
       state.palm.lerp(goal.palm, rate).normalize();
       state.curl += (goal.curl - state.curl) * rate;
 
       const shoulder = arm.shoulder.clone().sub(TORSO.chest).applyQuaternion(f.qc).add(f.chest);
-      const pole = strike?.arm === i && strike.low ? V(side * 0.7, -0.4, -0.5) : V(side * 1, strike?.arm === i ? 0.45 : 0.05, lower ? -0.3 : -0.75);
+      const pole = blow?.low ? V(side * 0.7, -0.4, -0.5) : V(side * 1, blow ? 0.45 : 0.05, lower ? -0.3 : -0.75);
       const { joint, end } = this.#bend(shoulder, state.wrist, state.upper, state.fore, pole);
       const across = V(1, 0, 0);
       this.#set(`arm${i}`, shoulder, turnFrom(state.bindUpper, frame(joint.clone().sub(shoulder), across)));
       this.#set(`forearm${i}`, joint, turnFrom(state.bindFore, frame(end.clone().sub(joint), across)));
       this.#placeHand(i, side, size, end, state);
-      if (m.state === 'rising') state.wrist.y = Math.max(state.wrist.y, 6);
     });
   }
 

@@ -182,24 +182,34 @@ export class GameAudio {
   }
 
   // From Monster.takeEvents(). Everything is quieter and duller further away.
-  monsterEvent({ type, x, z, car, target }) {
+  monsterEvent({ type, x, z, car, kind, cars }) {
     if (!this.sounds || !this.running) return;
     const { volumes, monsterRange } = this.config;
+    const { monster, cars: everyone, track } = this.simulation;
     const all = (name, volume, half = monsterRange) => this.players.forEach((player, i) => {
-      const { x: px, z: pz } = this.simulation.cars[i];
+      const { x: px, z: pz } = everyone[i];
       const near = 1 / (1 + (Math.hypot(px - x, pz - z) / half) ** 2);
       if (near > 0.02) this.#play(name, player.out, volume * near, { cutoff: 500 + 14000 * near ** 1.5, rate: 0.94 + Math.random() * 0.12 });
     });
-    if (type === 'step') all('monster_step', volumes.monsterStep);
-    else if (type === 'appear') { all('monster_slam', volumes.monsterSlam, monsterRange * 4); all('monster_step', volumes.monsterStep); }
+    const one = (name, volume) => { if (car < 2) this.#play(name, this.players[car].out, volume); };
+    if (type === 'appear') all('monster_roar', volumes.monsterRoar, monsterRange * 6);
+    else if (type === 'land') { all('monster_slam', volumes.monsterSlam, monsterRange * 4); all('monster_step', volumes.monsterStep); }
+    else if (type === 'leap') { all('monster_sweep', volumes.monsterSweep, monsterRange * 2); all('monster_step', volumes.monsterStep, monsterRange * 2); }
     else if (type === 'roar') all('monster_roar', volumes.monsterRoar, monsterRange * 5);
     else if (type === 'slam') all('monster_slam', volumes.monsterSlam);
     else if (type === 'sweep') all('monster_sweep', volumes.monsterSweep);
+    else if (type === 'breath') all('monster_breath', volumes.monsterBreath);
+    else if (type === 'stomp' || type === 'kick') all('monster_step', volumes.monsterStep * 1.4);
     else if (type === 'truck') all('car_crush', volumes.crush);
-    else if (type === 'warn' && target !== null && target < 2) this.#play('monster_warning', this.players[target].out, volumes.warning);
-    else if (type === 'nearmiss' && car < 2) this.#play('near_miss', this.players[car].out, volumes.checkpoint);
     else if (type === 'destroyed') all('car_crush', volumes.crush, 30);
-    else if (type === 'returned' && car < 2) this.#play('car_back', this.players[car].out, volumes.checkpoint);
+    else if (type === 'closecall') one('near_miss', volumes.checkpoint);
+    else if (type === 'returned') one('car_back', volumes.checkpoint);
+    else if (type === 'warn' && kind !== 'kick') { // for the players it concerns
+      this.players.forEach((player, i) => {
+        const before = monster.before(track.nearest(everyone[i].x, everyone[i].z).s);
+        if (cars ? cars.includes(i) : before > 0 && before < 190) this.#play('monster_warning', player.out, volumes.warning);
+      });
+    }
   }
 
   // A rival's crash, quieter with distance

@@ -6,8 +6,8 @@ export const TREE_KINDS = ['oak', 'maple', 'birch', 'spruce'];
 
 export class Scenery {
   // markers: poles that must be kept clear, as [{ kind, x, z, radius }]
-  // reserved(x, z, extra): places the monster needs
-  constructor(track, tunnels, config, markers, mud = null, reserved = () => false) {
+  // reserved: places the monster needs, from monsterNeeds()
+  constructor(track, tunnels, config, markers, mud = null, reserved = Object.assign(() => false, { road: () => false })) {
     this.reserved = reserved;
     this.mud = mud;
     this.markers = markers;
@@ -46,7 +46,7 @@ export class Scenery {
     const count = Math.floor(track.length / step);
     const side = Array.from({ length: count }, (_, i) => {
       const s = i * step;
-      if (tunnels.depthAt(s) > -8) return 0;
+      if (tunnels.depthAt(s) > -8 || this.reserved.road(s)) return 0;
       const bend = track.curvatureAt(s, 24);
       return Math.abs(bend) > 1 / barrierBendRadius ? -Math.sign(bend) : 0;
     });
@@ -55,7 +55,7 @@ export class Scenery {
     const list = [];
     for (const sign of [-1, 1]) {
       const on = side.map((_, i) => {
-        for (let k = -reach; k <= reach; k++) if (side[(i + k + count) % count] === sign) return tunnels.depthAt(i * step) < -8;
+        for (let k = -reach; k <= reach; k++) if (side[(i + k + count) % count] === sign) return tunnels.depthAt(i * step) < -8 && !this.reserved.road(i * step);
         return false;
       });
       const first = on.findIndex((v, i) => v && !on[(i - 1 + count) % count]);
@@ -83,7 +83,7 @@ export class Scenery {
         const s = track.wrap(start + i * lampPostSpacing);
         const side = i % 2 ? 1 : -1;
         return { ...track.pointAt(s, side * (track.halfWidth + 2.4)), s, side };
-      }).filter(({ x, z }) => this.#clearOfMarkers(x, z) && !this.reserved(x, z, 14)).filter(({ s }) => tunnels.depthAt(s) < -12 && Math.abs(track.delta(0, s)) > 12);
+      }).filter(({ x, z }) => this.#clearOfMarkers(x, z) && !this.reserved(x, z)).filter(({ s }) => tunnels.depthAt(s) < -12 && Math.abs(track.delta(0, s)) > 12);
     });
   }
 
@@ -98,7 +98,7 @@ export class Scenery {
     const signs = [];
     const add = (kind, s, lateral, width, arrow) => {
       const p = track.pointAt(s, lateral);
-      if (!this.#clearOfMarkers(p.x, p.z)) return;
+      if (!this.#clearOfMarkers(p.x, p.z) || this.reserved(p.x, p.z)) return;
       const reach = width > 1.2 ? [-width * 0.36, width * 0.36] : [0];
       const posts = reach.map((d) => ({ x: p.x - Math.cos(p.heading) * d, z: p.z + Math.sin(p.heading) * d }));
       signs.push({ kind, ...p, posts, width, arrow });

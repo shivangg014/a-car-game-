@@ -5,7 +5,7 @@ import { SlowMotion } from '../src/slowMotion.js';
 
 test('slow motion shows the past to one view and leaves everything as it was', () => {
   const thing = new THREE.Object3D();
-  const slow = new SlowMotion([thing], { seconds: 1, speed: 0.4 });
+  const slow = new SlowMotion([thing], { wreck: { seconds: 1, speed: 0.4 }, closecall: { seconds: 0.5, lag: 0.2 } });
   const place = (t) => { thing.position.set(t * 10, 1, 2); thing.rotation.set(0.1, t, 0.2); thing.scale.set(1, 1 + t, 1); };
   const dt = 1 / 60;
   for (let i = 0; i < 90; i++) {
@@ -24,4 +24,20 @@ test('slow motion shows the past to one view and leaves everything as it was', (
   assert.ok(turned.angleTo(thing.quaternion) < 0.01);
   slow.restore();
   [...thing.position.toArray(), ...thing.quaternion.toArray(), ...thing.scale.toArray()].forEach((v, i) => assert.ok(Math.abs(v - before[i]) < 1e-5));
+});
+
+test('slow motion for a close call falls behind, then catches up by itself', () => {
+  const slow = new SlowMotion([new THREE.Object3D()], { wreck: { seconds: 1, speed: 0.4 }, closecall: { seconds: 0.5, lag: 0.2 } });
+  slow.start(0, 'closecall');
+  let most = 0;
+  let last = 0;
+  for (let i = 0; i < 40; i++) {
+    slow.record(1 / 60);
+    most = Math.max(most, slow.lag[0]);
+    assert.ok(slow.lag[0] - last < 1 / 60 * 1.3, 'time never runs far backwards');
+    last = slow.lag[0];
+  }
+  assert.ok(most > 0.19 && most <= 0.2);
+  assert.equal(slow.lag[0], 0);
+  assert.equal(slow.since[0], null);
 });

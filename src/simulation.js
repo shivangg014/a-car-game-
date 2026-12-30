@@ -2,7 +2,8 @@
 // so tests can run whole races in Node.
 import { CONFIG } from './config.js';
 import { CarPhysics, NEUTRAL_CONTROLS, collideCars } from './carPhysics.js';
-import { Monster, monsterNeeds } from './monster/monster.js';
+import { Monster } from './monster/monster.js';
+import { monsterNeeds, monsterRocks } from './monster/monsterPlaces.js';
 import { Mud } from './mud.js';
 import { Obstacles } from './obstacles.js';
 import { Race } from './race.js';
@@ -22,15 +23,17 @@ export class Simulation {
     this.mud = new Mud(this.track, config.mud, config.carModel);
     this.scenery = new Scenery(this.track, this.tunnels, config.scenery, this.#raceMarkers(), this.mud, monsterNeeds(this.track, config.monster));
     this.scenery.addObstacles(this.obstacles);
+    this.rocks = monsterRocks(this.track, this.tunnels, config.monster);
+    for (const { x, z, radius } of this.rocks) this.obstacles.addPost('barrier', x, z, radius);
     // Cars 0 and 1 are the players'. The rest are rivals, of which some may sit out a race.
     this.allCars = Array.from({ length: 2 + config.rivals.drivers.length }, () => new CarPhysics(config.car, config.nitro, config.mud));
     this.cars = this.allCars.slice(0, 2);
     this.race = new Race(this.track, config.race);
     this.rivals = new Rivals(this, config.rivals);
-    this.dangers = []; // places about to be hit by the monster
     this.trucks = new Trucks(this.track, config.trucks, config.car, this.mud, config.monster.truckWreckSeconds);
     this.impacts = [];
     this.monster = new Monster(this, config.monster);
+    this.trucks.monster = this.monster;
     this.restart();
   }
 
@@ -70,7 +73,7 @@ export class Simulation {
       const at = trucks.clearPlaceFor(s - back);
       for (const lateral of [own * spacing, -own * spacing]) {
         const pose = track.pointAt(at, lateral);
-        if (this.monster.threatens(at, lateral)) continue;
+        if (this.monster.keepsAway(at)) continue;
         const free = cars.every((car, k) => k === i || Math.hypot(car.x - pose.x, car.z - pose.z) > 6.5);
         if (!free) continue;
         cars[i].placeAt(pose);
@@ -82,7 +85,7 @@ export class Simulation {
 
   // --- Destroyed by the monster ---
 
-  // how: 'slam', 'sweep' or 'grab'. vx, vz: speed it is thrown at
+  // how: 'slam', 'sweep', 'breath', 'stomp' or 'leg'. vx, vz: speed it is thrown at
   destroyCar(i, how, vx, vz) {
     const car = this.cars[i];
     car.destroyed = 1e-6;
@@ -96,8 +99,8 @@ export class Simulation {
     const { monster, race } = this.config;
     const car = this.cars[i];
     car.destroyed += dt;
-    if (!car.held) car.slideAsWreck(dt);
-    if (car.destroyed < monster.returnSeconds || car.held || car.lift > 0) return;
+    car.slideAsWreck(dt);
+    if (car.destroyed < monster.returnSeconds || car.lift > 0) return;
     // Back to the last checkpoint, repaired and standing still. Laps and times are kept.
     car.repair();
     car.protection = monster.protectSeconds;
@@ -151,7 +154,7 @@ export class Simulation {
     }
     this.monster.step(dt);
     cars.forEach((car, i) => {
-      if (car.held || car.lift > 1.2) return; // in the air
+      if (car.lift > 1.2) return; // in the air
       const fence = car.keepInside(track.bounds);
       if (fence) this.reportImpact(i, { kind: 'barrier', ...fence });
       const truck = car.ghost ? null : this.trucks.collide(car);

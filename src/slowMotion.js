@@ -7,6 +7,7 @@ const EACH = 11; // place, turn, scale, visible
 
 export class SlowMotion {
   // objects: every Object3D that moves
+  // config: { wreck: { seconds, speed }, closecall: { seconds, lag } }
   constructor(objects, config) {
     this.objects = objects;
     this.config = config;
@@ -18,6 +19,7 @@ export class SlowMotion {
     this.time = 0;
     this.lag = [0, 0]; // seconds that each view is behind
     this.since = [null, null]; // seconds since it began
+    this.kind = [null, null]; // 'wreck' falls behind and stays there; 'closecall' catches up again
   }
 
   #read(into, from) {
@@ -41,11 +43,16 @@ export class SlowMotion {
     for (const view of [0, 1]) {
       if (this.since[view] === null) continue;
       this.since[view] += dt;
-      if (this.since[view] < this.config.seconds) this.lag[view] += dt * (1 - this.config.speed);
+      const { wreck, closecall } = this.config;
+      if (this.kind[view] === 'wreck') {
+        if (this.since[view] < wreck.seconds) this.lag[view] += dt * (1 - wreck.speed);
+      } else if (this.since[view] >= closecall.seconds) this.stop(view);
+      else this.lag[view] = closecall.lag * Math.sin((Math.PI * this.since[view]) / closecall.seconds) ** 2;
     }
   }
 
-  start(view) {
+  start(view, kind = 'wreck') {
+    this.kind[view] = kind;
     this.since[view] = 0;
     this.lag[view] = 0;
   }

@@ -143,7 +143,7 @@ export const CONFIG = {
     difficulties: {
       // cornering: share of the grip they use in bends. braking: how late they dare to brake.
       // reaction: seconds between decisions. mistakes: chance per corner. nitro: how eagerly
-      // they use it. dodging: chance of noticing a monster attack.
+      // they use it. dodging: chance of judging a monster attack rightly: run through or wait.
       easy: { cornering: 0.22, braking: 0.42, reaction: 0.34, mistakes: 0.13, nitro: 0.25, dodging: 0.7 },
       medium: { cornering: 0.42, braking: 0.58, reaction: 0.22, mistakes: 0.075, nitro: 0.6, dodging: 0.82 },
       hard: { cornering: 0.84, braking: 0.76, reaction: 0.12, mistakes: 0.03, nitro: 1, dodging: 0.93 },
@@ -180,49 +180,64 @@ export const CONFIG = {
   },
 
   monster: {
-    // Middles of its zones as places on the lap (0-1): start straight, before the second mud
-    // section, before the last checkpoint. It stands on the driver's left.
-    zones: [0.0974, 0.7158, 0.9131],
-    firstLap: 2, // it appears when the first car starts this lap
     level: 'normal', // off, normal or brutal, unless changed on the start screen
+    // Places on the lap (0-1) where it can stand over the road: no tunnels, mud, sharp corners,
+    // start line, or checkpoint within its reach.
+    zones: [0.0582, 0.688, 0.8043, 0.9081, 0.1379],
+    firstSeconds: 15, // it never appears earlier than this in a race
     levels: {
-      // warning: seconds between the red area and the blow. pause: least and most seconds
-      // between attacks. zones: how many it uses, and how many on the final lap.
-      // grab and sweep: share of these attacks; the rest are slams.
-      normal: { warning: 1.6, pause: [3.5, 6], zones: 2, finalZones: 3, grab: 0.1, sweep: 0.35 },
-      brutal: { warning: 1.25, pause: [2, 3.6], zones: 3, finalZones: 3, grab: 0.16, sweep: 0.38 },
+      // warning: seconds the road glows before a blow. pause: least and most seconds between
+      // attacks. openShare: times the moment after an attack in which its hands are stuck.
+      // stay: seconds in one zone. away: seconds before it drops in elsewhere. zones: how many
+      // it uses. attacks: how often it uses each kind, compared with the others.
+      normal: { warning: 1.3, pause: [1.75, 3], openShare: 1, stay: [14, 22], away: [2, 5], zones: 5, attacks: { slam: 1, sweep: 1, breath: 0.8 } },
+      brutal: { warning: 1.05, pause: [1, 1.8], openShare: 0.75, stay: [18, 28], away: [1, 3], zones: 5, attacks: { slam: 1, sweep: 1, breath: 1 } },
     },
-    final: { warning: 0.87, pause: 0.7 }, // times the above on the final lap
-    slam: { hand: 3.4, lateral: 3.9, planted: 0.55, recover: 1.3, nearMiss: 4.2 }, // hand: radius; lateral: from the middle of the road
-    // farFrom: a sweep over the far side starts here; nearTo: one over the near side ends here
-    sweep: { reach: 13, seconds: 0.95, thickness: 1.3, farFrom: 1.4, nearTo: 0.6, recover: 1.3 },
-    // escapeSeconds: nitro needed to get away. fuel: only cars with at least this much are chosen
-    grab: { warning: 1.2, escapeSeconds: 0.3, fuel: 0.3, squeeze: 0.35, liftSeconds: 0.9, height: 15, hold: 0.35, recover: 1.4 },
-    leaderBonus: 0.6, // the leader counts as attacked this much less often than it was
-    truckChance: 0.45, // of hitting a truck that comes past alone
-    truckWreckSeconds: 6, // the wreck stays this long, then the truck drives on elsewhere
-    nearMissNitro: 0.12, // share of a tank for a near miss
+    finalPause: 0.7, // times the pause on the final lap
+    legGap: 0.55, // share of the road left free between its legs
+    attackRange: 36, // metres in front of it that every attack covers
+    attackHalfWidth: 13, // sideways from the middle of the road, so the grass is no way out
+    safeFront: 6, // from here to behind its legs nothing is hit
+    underBack: 9, // the space under it ends this far behind
+    // What a car can do when it is warned. An attack waits until every car can either get
+    // through or stop in time.
+    reaction: 0.3, // seconds a person needs
+    crossSpeed: 5, // sideways speed when lining up with the gap
+    stretch: { slowSpeed: 18, patience: 1.5, longest: 2.9 }, // longer warnings for cars this slow, or after waiting this long
+    eager: 80, // it strikes at cars that would be this close to the red area at the blow; higher = more attacks
+    // active: seconds it can hit. open: seconds afterwards in which it can do nothing.
+    // strikeAt: metres in front of it.
+    slam: { strikeAt: 17, active: 0.4, open: 1.3, hand: 8.4, radius: 4, waveSpeed: 42, waveWidth: 9 }, // hand: sideways place of each hand
+    sweep: { strikeAt: 24, active: 0.5, open: 1.1, thickness: 2.6, throwSpeed: 15, throwUp: 8 },
+    breath: { strikeAt: 20, active: 1.5, open: 1.2, spreadSeconds: 0.3 },
+    stomp: { after: 3, warning: 1.5, active: 0.15, open: 0.9, reach: 4.2, movingSpeed: 4, escapeSpeed: 9, height: 9 }, // for cars that stop under it for longer than after; faster than escapeSpeed gets away
+    kick: { after: 0.9, patience: 3.5, warning: 0.7, active: 0.2, open: 0.7, along: 15, side: 13, up: 11 }, // for trucks; speeds they fly at
+    legHit: { fromSpeed: 6, keepSpeed: 0.4, damage: 1.6, destroySpeed: 40 }, // speed is measured into the leg
+    closeCallNitro: 0.2, // share of a tank for getting through during an attack
     returnSeconds: 2.2, // a destroyed car comes back after this long...
     protectSeconds: 3, // ...and can't be touched for this long
-    reach: 17, // metres along the road from where it stands
-    standBack: 21, // metres from the middle of the road
-    walkBack: 40, // and while walking from zone to zone
-    walkSpeed: 8.5,
-    stepSeconds: 1.35,
-    stepHeight: 3.4,
-    stance: 6.2, // each foot is this far from its middle
-    footRadius: 3.2,
-    turnRate: 0.8,
-    riseSeconds: 3.2,
-    roarSeconds: 2.4,
-    clearStand: 26, // no trees or lamp posts this close to where it stands
-    clearPath: 13, // or to where it walks
+    truckWreckSeconds: 6, // a smashed truck stays this long, then drives on elsewhere
+    clearAhead: 280, // it only drops in with no car closer than this in front...
+    clearBehindDrop: 30, // ...or this behind
+    dropHeight: 230,
+    dropSeconds: 1.5,
+    crouchSeconds: 0.6, // before it leaps away
+    roarSeconds: 2,
+    scale: 1.3, // of the model, whose own height is 45 m
+    footRadius: 4,
+    toes: { ahead: 5, radius: 3.4 },
+    cameraMargin: 0.7, // metres a camera keeps from its legs
+    clearSide: 24, // no trees, posts or barriers this near the road in its reach
+    clearBehind: 14,
+    rocks: { first: 14.8, gap: 3.5, radius: 2.2, reach: 70, behind: 2 }, // rows beside its feet; first, gap and reach: from the middle of the road
     glb: '/models/monster.glb', // used instead of the code-built monster if the file exists
-    height: 45, // such a file is scaled to this
+    height: 58, // such a file is scaled to this
     shake: 0.3, // metres of camera shake from a blow close by
-    slowMotion: { seconds: 1.3, speed: 0.38 }, // for a player who was hit, on their side only
-    warnFrom: 330, // "MONSTER AHEAD" shows when a player is this close to it...
-    warnTo: 90, // ...and no longer below this
+    // On one player's side only. wreck: for a player who was hit. closecall: for getting through
+    // during an attack; lag is how many seconds the picture falls behind before it catches up.
+    slowMotion: { wreck: { seconds: 1.3, speed: 0.38 }, closecall: { seconds: 1.1, lag: 0.26 } },
+    warnFrom: 420, // "MONSTER AHEAD" shows when a player is this close to it...
+    warnTo: 110, // ...and no longer below this
     detailRange: 190, // full detail within this distance of a camera
     shadowRange: 130, // it casts shadows within this distance
     randomSeed: 77,
@@ -473,7 +488,7 @@ export const CONFIG = {
     volumes: { // loudness of each kind of sound
       engine: 0.34, gearShift: 0.16, nitro: 0.5, nitroStart: 0.7, nitroEnd: 0.4,
       crash: 1.1, screech: 0.3, grass: 0.55, wind: 0.32, truckEngine: 0.75, horn: 0.6, mud: 0.7, splash: 0.6, rivalEngine: 0.4,
-      monsterStep: 1.1, monsterRoar: 1.1, monsterSlam: 1.3, monsterSweep: 0.9, warning: 0.5, crush: 1.2,
+      monsterStep: 1.1, monsterRoar: 1.1, monsterSlam: 1.3, monsterSweep: 0.9, monsterBreath: 1.1, warning: 0.5, crush: 1.2,
       countdown: 0.4, checkpoint: 0.35, lap: 0.4, finish: 0.55, missed: 0.4,
     },
     pan: 0.4, // player 1 this far left, player 2 this far right (1 = fully)

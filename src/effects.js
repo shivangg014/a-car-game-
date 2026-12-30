@@ -234,6 +234,41 @@ export class Effects {
     });
   }
 
+  // Tall ragged fire standing on the ground
+  blaze({ x, y, z }, size, count) {
+    this.#times(count, () => {
+      const big = size * (0.7 + Math.random() * 0.6);
+      this.glow.add(this.now, {
+        x, y: y + big * 0.3, z, vx: spread(1.5), vy: 5 + Math.random() * 6, vz: spread(1.5),
+        life: 0.35 + Math.random() * 0.4, size: big, endSize: big * 0.3, drag: 0.8, color: [1.9, 0.42 + Math.random() * 0.2, 0.04], alpha: 0.5, ground: y,
+      });
+    });
+  }
+
+  // Fire thrown from a mouth to a place on the ground
+  jet(from, to, count) {
+    this.#times(count, () => {
+      const life = 0.3 + Math.random() * 0.16;
+      this.glow.add(this.now, {
+        x: from.x + spread(0.6), y: from.y + spread(0.6), z: from.z + spread(0.6),
+        vx: (to.x - from.x + spread(3)) / life, vy: (to.y - from.y) / life, vz: (to.z - from.z + spread(3)) / life,
+        life, size: 1.6, endSize: 6.5 + Math.random() * 2, color: [2.2, 0.5 + Math.random() * 0.25, 0.05], alpha: 0.5, ground: to.y,
+      });
+    });
+  }
+
+  // Dust racing over the ground in one direction, as in front of a shockwave
+  gust({ x, y, z }, direction, speed, count) {
+    this.#times(count, () => {
+      const shade = 0.8 + Math.random() * 0.4;
+      const pace = speed * (0.7 + Math.random() * 0.4);
+      this.soft.add(this.now, {
+        x: x + spread(0.8), y: y + 0.3, z: z + spread(0.8), vx: direction.x * pace + spread(2), vy: 1.5 + Math.random() * 4, vz: direction.z * pace + spread(2),
+        life: 0.8 + Math.random() * 0.8, size: 1.1, endSize: 4 + Math.random() * 2.5, gravity: 3, drag: 2.4, color: [0.3 * shade, 0.25 * shade, 0.19 * shade], alpha: 0.42, ground: y,
+      });
+    });
+  }
+
   embers({ x, y, z }, radius, count, speed) {
     this.#times(count, () => {
       this.glow.add(this.now, {

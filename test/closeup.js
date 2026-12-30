@@ -108,23 +108,18 @@ export function run(seconds) { // physics only, much faster than real time
   for (let t = 0; t < seconds; t += 1 / 120) simulation.step(devices.map((d) => input.read(d)));
 }
 
-// The monster standing in a zone (0-2) and waiting to be told what to do with attack()
+// The monster standing in a zone (0-4) and waiting to be told what to do with attack()
 export function summon(zone = 0) {
-  const { monster } = game.simulation;
-  const { stand } = monster.places[zone];
-  Object.assign(monster, { state: 'idle', zone, wait: 1e9, look: 1e9, x: stand.x, z: stand.z, heading: stand.heading - Math.PI / 2 });
-  monster.feet.forEach((foot, i) => Object.assign(foot, { x: stand.x + Math.sin(stand.heading) * (i ? -6 : 6), z: stand.z + Math.cos(stand.heading) * (i ? -6 : 6), lift: 0 }));
-  return monster.places[zone].s;
+  const { simulation } = game;
+  const { monster } = simulation;
+  const { stand, heading } = monster.places[zone];
+  monster.level ??= monster.config.levels.normal;
+  Object.assign(monster, { state: 'idle', time: 9, attack: null, zone, wait: 1e9, stay: 1e9, air: 0, x: stand.x, z: stand.z, heading });
+  for (const foot of monster.feet) Object.assign(foot, simulation.track.pointAt(monster.place.s, foot.side * (monster.gapHalf + monster.config.footRadius)), { lift: 0 });
+  return monster.place.s;
 }
 
-export function attack(kind, zone = 0, extra = {}) {
-  const { monster } = game.simulation;
-  const { slam, sweep } = monster.config;
-  const s = monster.places[zone].s;
-  const plans = {
-    slam: { lateral: slam.lateral, left: slam.lateral - slam.hand, right: slam.lateral + slam.hand, reach: slam.hand },
-    sweep: { left: sweep.farFrom, right: 7.5, reach: sweep.reach },
-    grab: { target: 0, lateral: 0, left: 0, right: 0, reach: 0, boost: 0 },
-  };
-  monster.force({ kind, s, ...plans[kind], ...extra });
+// kind: 'slam', 'sweep' or 'breath'
+export function attack(kind, extra = {}) {
+  game.simulation.monster.force(kind, extra);
 }

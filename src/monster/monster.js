@@ -1,39 +1,26 @@
-// The giant: where it walks, whom it attacks and what it hits. No rendering; monsterModel.js
-// draws exactly what is described here.
+// The giant: when and where it appears, how it attacks and what it hits. No rendering;
+// monsterModel.js draws exactly what is described here.
 //
-// One attack at a time, always announced first. Every attack leaves part of the road free, and
-// the places about to be hit are listed in simulation.dangers for the computer drivers.
+// It stands over the road with one leg on each side. Every attack covers the whole road in
+// front of it, so there are two ways to survive: speed through between its legs before the
+// blow, or stay outside the red area. An attack only begins when every car really has at
+// least one of these choices (see canRun and canWait).
+//
+// Distances called "before" are metres along the road in front of the monster: a car drives
+// from large values down to 0 between the legs, then to negative ones behind it.
 import { seededRandom } from '../random.js';
+import { monsterPlaces } from './monsterPlaces.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const mix = (a, b, t) => a + (b - a) * t;
-
-// Where it stands in each zone, and the way it walks between them (kept well off the road).
-export function monsterPlaces(track, { zones, standBack, walkBack }) {
-  return zones.map((at) => {
-    const s = at * track.length;
-    return { s, stand: track.pointAt(s, -standBack), back: track.pointAt(s, -walkBack) };
-  });
-}
-
-// Is this spot needed by the monster? Trees and lamp posts keep away.
-export function monsterNeeds(track, config) {
-  const places = monsterPlaces(track, config);
-  return (x, z, extra = 0) => places.some(({ stand, back }, i) => {
-    if (Math.hypot(stand.x - x, stand.z - z) < config.clearStand + extra) return true;
-    const to = places[(i + 1) % places.length].back;
-    const [dx, dz] = [to.x - back.x, to.z - back.z];
-    const t = clamp(((x - back.x) * dx + (z - back.z) * dz) / (dx * dx + dz * dz), 0, 1);
-    return Math.hypot(back.x + dx * t - x, back.z + dz * t - z) < config.clearPath + extra;
-  });
-}
+const REAR = 1.15; // from the middle of a car to its outer collision circles
 
 export class Monster {
   constructor(simulation, config) {
     this.sim = simulation;
     this.config = config;
     this.places = monsterPlaces(simulation.track, config);
+    this.gapHalf = (simulation.track.halfWidth * 2 * config.legGap) / 2; // half the road left between the legs
     this.random = seededRandom(config.randomSeed);
     this.restart('off');
   }
@@ -41,20 +28,28 @@ export class Monster {
   // level: 'off', 'normal' or 'brutal'
   restart(level) {
     this.level = this.config.levels[level] ?? null;
-    this.state = 'hidden'; // hidden, rising, idle, roar, walking or attack
+    this.state = 'hidden'; // hidden, dropping, roar, idle, attack or leaping
     this.time = 0; // seconds in this state
-    this.zone = 0;
     this.attack = null;
     this.events = [];
     this.wait = 0; // seconds until the next attack
-    this.look = this.pace = 0;
-    this.attacks = this.sim.cars.map(() => 0); // how often each car was the target
-    this.recent = []; // the last two targets
-    this.sim.dangers = [];
+    this.away = 0; // seconds until it looks for the next zone
+    this.stay = 0; // seconds left in this zone
+    this.held = 0; // seconds an attack has been put off because someone had no way out
+    this.air = 0; // height above the ground while it drops in or leaps away
+    this.appearances = 0;
+    this.attacks = { slam: 0, sweep: 0, breath: 0, stomp: 0, kick: 0 };
+    this.lastKind = null;
+    this.under = this.sim.cars.map(() => 0); // how long each car has been standing under it
+    this.blocked = new Map(); // and each truck
     this.#stand(0);
+    this.zone = null;
   }
 
   get active() { return this.state !== 'hidden'; }
+  get place() { return this.places[this.zone ?? 0]; }
+  // The places about to be hit, for the computer drivers
+  get danger() { return this.attack && this.attack.t < this.attack.warning + this.attack.active ? this.attack : null; }
 
   // Everything since the last call: { type, ... }, for sounds and effects
   takeEvents() {
@@ -68,21 +63,18 @@ export class Monster {
   }
 
   #stand(zone) {
-    const { stand } = this.places[zone];
     this.zone = zone;
-    this.x = stand.x;
-    this.z = stand.z;
-    this.heading = stand.heading - Math.PI / 2; // facing the road, on its right
-    this.feet = [1, -1].map((side) => ({ ...this.#footSpot(side), lift: 0 }));
-    this.swing = null;
-    this.route = null;
+    const { stand, heading } = this.places[zone];
+    Object.assign(this, { x: stand.x, z: stand.z, heading });
+    // side 1 is the monster's left, which is the driver's right
+    this.feet = [1, -1].map((side) => ({ side, ...this.#footSpot(side), lift: 0 }));
+    this.swing = null; // { foot, t } while one is lifted
   }
 
-  // Where a foot belongs beside the body. side: 1 left, -1 right
-  #footSpot(side, ahead = 0) {
-    const { stance } = this.config;
-    const [sin, cos] = [Math.sin(this.heading), Math.cos(this.heading)];
-    return { x: this.x + cos * side * stance + sin * ahead, z: this.z - sin * side * stance + cos * ahead };
+  // Beside the road, so that exactly the wanted gap stays free
+  #footSpot(side, before = 0, lateral = side * (this.gapHalf + this.config.footRadius)) {
+    const p = this.sim.track.pointAt(this.place.s - before, lateral);
+    return { x: p.x, z: p.z };
   }
 
   #go(state) {
@@ -90,142 +82,397 @@ export class Monster {
     this.time = 0;
   }
 
-  // Laps driven by whoever is furthest
-  get #lap() { return Math.max(...this.sim.cars.map((_, i) => this.sim.race.lap(i))); }
-  get final() { return this.#lap >= this.sim.race.config.laps; }
-  get zones() { return this.final ? this.level.finalZones : this.level.zones; }
-  get warning() { return this.level.warning * (this.final ? this.config.final.warning : 1); }
+  get final() { return Math.max(...this.sim.cars.map((_, i) => this.sim.race.lap(i))) >= this.sim.race.config.laps; }
+
+  // How far a place on the lap is in front of the monster
+  before(s) { return this.sim.track.delta(s, this.place.s); }
+
+  // No car may be put back on the road here.
+  keepsAway(s) {
+    if (!this.active) return false;
+    const before = this.before(s);
+    return before > -this.config.underBack - 8 && before < this.config.attackRange + 14;
+  }
 
   step(dt) {
-    if (!this.level || this.sim.race.phase === 'countdown') return;
-    if (this.state === 'hidden') {
-      if (this.#lap < this.config.firstLap) return;
-      this.#go('rising');
-      this.#emit('appear');
-      this.wait = this.config.riseSeconds + this.config.roarSeconds;
-    }
+    const { race } = this.sim;
+    if (!this.level || race.phase === 'countdown') return;
+    const { config } = this;
     this.time += dt;
-    this.wait -= dt;
-    if (this.state === 'rising' && this.time > this.config.riseSeconds) this.#roar();
-    else if (this.state === 'roar' && this.time > this.config.roarSeconds) this.#go('idle');
-    else if (this.state === 'walking') this.#walk(dt);
-    else if (this.state === 'attack') this.#strike(dt);
-    else if (this.state === 'idle') this.#idle(dt);
-    this.#moveFeet(dt);
-    this.#touchFeet();
-  }
-
-  #roar() {
-    this.#go('roar');
-    this.#emit('roar');
-  }
-
-  // --- Standing and walking ---
-
-  #turn(target, dt, rate = this.config.turnRate) {
-    const off = angle(target - this.heading);
-    this.heading += clamp(off, -rate * dt, rate * dt);
-    return Math.abs(off);
-  }
-
-  get #facingRoad() { return this.places[this.zone].stand.heading - Math.PI / 2; }
-
-  #idle(dt) {
-    this.#turn(this.#facingRoad, dt);
-    if (this.wait <= 0 && this.#attackSomeone()) return;
-    this.look -= dt;
-    if (this.look > 0) return;
-    this.look = 1.5;
-    const waiting = this.#arrivals(this.zone);
-    if (waiting.some((seconds) => seconds < 8)) return;
-    // Where can it meet the most cars, walking there in time?
-    const worth = (zone) => {
-      const walk = zone === this.zone ? 0 : this.#routeTo(zone).length / this.config.walkSpeed + 4;
-      return this.#arrivals(zone).reduce((sum, seconds) => sum + (seconds > walk + 1 ? Math.exp(-(seconds - walk) / 25) : 0), 0);
-    };
-    const best = this.places.map((_, zone) => zone).filter((zone) => zone < this.zones || zone === this.zone)
-      .map((zone) => ({ zone, worth: worth(zone) })).sort((a, b) => b.worth - a.worth)[0];
-    if (best.zone === this.zone || best.worth < worth(this.zone) * 1.3) {
-      if (this.time > 14 && this.random() < 0.15) this.#roar();
+    if (this.state === 'hidden') {
+      this.away -= dt;
+      if (race.time < config.firstSeconds || this.away > 0) return;
+      this.away = 0.2;
+      this.#appear();
       return;
     }
-    this.route = this.#routeTo(best.zone);
-    this.route.done = this.pace = 0;
-    this.zone = best.zone;
-    this.#go('walking');
+    if (this.state === 'dropping') {
+      const t = Math.min(1, this.time / config.dropSeconds);
+      this.air = config.dropHeight * (1 - t * t);
+      if (t >= 1) { this.air = 0; this.#emit('land'); this.#go('roar'); this.#emit('roar'); }
+    } else if (this.state === 'roar') {
+      if (this.time > config.roarSeconds) this.#go('idle');
+    } else if (this.state === 'leaping') {
+      const t = clamp((this.time - config.crouchSeconds) / config.dropSeconds, 0, 1);
+      if (t > 0 && this.air === 0) this.#emit('leap');
+      this.air = config.dropHeight * t * t + 0.001;
+      if (t >= 1) {
+        this.#go('hidden');
+        this.air = 0;
+        const [least, most] = this.level.away;
+        this.away = mix(least, most, this.random());
+      }
+    } else if (this.state === 'attack') this.#strike(dt);
+    else this.#idle(dt);
+    if (this.air < 3) this.#touchFeet();
+    this.#watchUnder(dt);
   }
 
-  // Seconds until each car still racing reaches a zone, roughly
-  #arrivals(zone) {
-    const { track, race, cars } = this.sim;
-    const total = track.length * race.config.laps;
+  // --- Coming and going ---
+
+  // Cars still racing, seen from a zone. Destroyed ones count where they will come back.
+  #seen(place = this.place, finished = false) {
+    const { cars, race, track } = this.sim;
     return cars.flatMap((car, i) => {
-      if (race.isFinished(i)) return [];
-      const metres = track.wrap(this.places[zone].s - track.nearest(car.x, car.z).s);
-      return race.players[i].distance + metres > total ? [] : [metres / 42];
+      if (race.isFinished(i) && !finished) return [];
+      const near = track.nearest(car.x, car.z);
+      const s = car.destroyed ? race.returnDistance(i) : near.s;
+      const speed = car.destroyed ? 0 : Math.max(0, car.vx * Math.sin(near.heading) + car.vz * Math.cos(near.heading));
+      return [{ i, car, before: track.delta(s, place.s), ahead: track.wrap(place.s - s), lateral: near.lateral, speed, fuel: car.nitro.fuel, boost: car.nitro.level }];
     });
   }
 
-  #routeTo(zone) {
-    const points = [{ x: this.x, z: this.z }, this.places[this.zone].back, this.places[zone].back, this.places[zone].stand];
-    const lengths = points.slice(1).map((p, i) => Math.hypot(p.x - points[i].x, p.z - points[i].z));
-    return { points, lengths, length: lengths.reduce((a, b) => a + b) };
+  // Drop into the zone where it will soon meet the most cars, but only while nobody is close.
+  #appear() {
+    const { config, level, sim: { track, trucks } } = this;
+    const ready = config.dropSeconds + config.roarSeconds;
+    const best = this.places.map((place, zone) => {
+      if (zone === this.zone || zone >= level.zones) return null;
+      const seen = this.#seen(place, true);
+      if (seen.some((c) => c.before > -config.clearBehindDrop && c.before < Math.max(config.clearAhead, c.speed * (ready + 1)))) return null;
+      if (trucks.list.some((t) => { const d = track.delta(t.s, place.s); return d > -t.length - 12 && d < 45; })) return null;
+      const worth = seen.reduce((sum, c) => sum + Math.exp(-Math.max(0, c.ahead / 45 - ready) / 14), 0);
+      return { zone, worth: worth * (0.8 + this.random() * 0.4) };
+    }).filter(Boolean).sort((a, b) => b.worth - a.worth)[0];
+    if (!best) return;
+    this.#stand(best.zone);
+    this.air = config.dropHeight;
+    this.wait = 0.2;
+    this.stay = mix(...level.stay, this.random());
+    this.under.fill(0);
+    this.appearances += 1;
+    this.#go('dropping');
+    this.#emit('appear', { zone: best.zone });
   }
 
-  #walk(dt) {
-    const { route, config } = this;
-    if (route.done >= route.length) {
-      if (this.#turn(this.#facingRoad, dt) < 0.05 && !this.swing) { this.route = null; this.#go('idle'); }
+  #idle(dt) {
+    const { config } = this;
+    this.wait -= dt;
+    this.stay -= dt;
+    if (this.#kickTruck(dt)) return;
+    if (this.#stomp()) return;
+    const seen = this.#seen();
+    if (this.stay < 0 && this.#seen(this.place, true).every((c) => c.before < -config.clearBehindDrop || c.before > config.clearAhead * 0.6)) {
+      this.#go('leaping');
       return;
     }
-    let left = route.done;
-    let leg = 0;
-    while (leg < route.lengths.length - 1 && left > route.lengths[leg]) { left -= route.lengths[leg]; leg++; }
-    const [a, b] = [route.points[leg], route.points[leg + 1]];
-    const off = this.#turn(Math.atan2(b.x - a.x, b.z - a.z), dt);
-    // Slower while turning, starting and stopping
-    const pace = clamp(1.25 - off, 0.15, 1) * clamp(Math.min(this.time * 0.5, (route.length - route.done) / 8), 0.2, 1);
-    route.done = Math.min(route.length, route.done + config.walkSpeed * pace * dt);
-    const t = clamp((left + config.walkSpeed * pace * dt) / route.lengths[leg], 0, 1);
-    this.x = mix(a.x, b.x, t);
-    this.z = mix(a.z, b.z, t);
-    this.pace = pace;
+    if (this.wait <= 0) this.#attack(seen, dt);
   }
 
-  // One foot at a time. A planted foot stays exactly where it is.
-  #moveFeet(dt) {
-    const walking = this.state === 'walking' && this.route && this.route.done < this.route.length;
-    const { stepSeconds, walkSpeed, stepHeight } = this.config;
-    if (!this.swing) {
-      const off = this.feet.map((f, i) => { const at = this.#footSpot(i ? -1 : 1); return Math.hypot(f.x - at.x, f.z - at.z); });
-      const foot = off[0] > off[1] ? 0 : 1;
-      if (off[foot] < (walking ? 1 : 2)) return;
-      const next = walking && this.lastFoot !== undefined ? 1 - this.lastFoot : foot;
-      this.swing = { foot: next, from: { ...this.feet[next] }, t: 0 };
+  // --- Is there a way out? Both use what a car can really do, after a person's reaction time. ---
+
+  // Seconds a car needs for some metres with everything it has, up to a limit
+  #dash({ speed, fuel, boost = 0 }, metres, limit = 4) {
+    const { car: c, nitro: n } = this.sim.config;
+    const { reaction } = this.config;
+    if (speed * reaction >= metres) return metres / speed;
+    let [v, x, level, left, t] = [speed, speed * reaction, boost, fuel, reaction];
+    const step = 1 / 40;
+    for (; x < metres && t < limit; t += step) {
+      level += ((left > 0 ? 1 : 0) - level) * (1 - Math.exp(-n.rampUp * step));
+      left -= step / n.duration;
+      const top = c.topSpeed * (1 + n.topSpeedBoost * level);
+      if (v < top) v += c.acceleration * (1 + n.accelerationBoost * level) * (1 - (v / top) ** 2) * step;
+      x += v * step;
     }
-    const { swing } = this;
-    swing.t = Math.min(1, swing.t + dt / stepSeconds);
-    // Land where it will be needed: half a stride ahead of the body
-    const ahead = walking ? walkSpeed * this.pace * stepSeconds * (1.5 - swing.t) : 0;
-    const to = this.#footSpot(swing.foot ? -1 : 1, ahead);
-    const ease = swing.t * swing.t * (3 - 2 * swing.t);
-    this.feet[swing.foot] = { x: mix(swing.from.x, to.x, ease), z: mix(swing.from.z, to.z, ease), lift: Math.sin(Math.PI * swing.t ** 0.8) * stepHeight };
-    if (swing.t < 1) return;
-    this.feet[swing.foot].lift = 0;
-    this.lastFoot = swing.foot;
-    this.swing = null;
-    this.#emit('step', { ...this.feet[this.lastFoot] });
+    return x < metres ? Infinity : t;
   }
 
-  // Feet are as solid as a wall, for anyone who leaves the road.
+  // Seconds until it can be between the legs, or Infinity if it can't line up with the gap
+  #arrival(c) {
+    const { safeFront, reaction, crossSpeed } = this.config;
+    const need = c.before - (safeFront - REAR - 0.8);
+    if (need <= 0) return 0;
+    const shift = Math.max(0, Math.abs(c.lateral) - (this.gapHalf - 1.4));
+    const toes = Math.max(c.before - 11, 0.5);
+    if (shift > 0.2 && this.#dash(c, toes) < reaction + shift / crossSpeed) return Infinity;
+    return this.#dash(c, need * 1.05);
+  }
+
+  canRun(c, seconds) { return this.#arrival(c) <= seconds; }
+
+  // Can it stop before the red area?
+  canWait(c) {
+    const { reaction, attackRange } = this.config;
+    const braking = this.sim.config.car.brakeDeceleration * 0.8;
+    return c.before - c.speed * reaction - c.speed ** 2 / (2 * braking) > attackRange + REAR + 1.5;
+  }
+
+  // The shortest warning that gives everybody a choice, or null: then the attack has to wait.
+  // Longer than usual only for cars that are slow, or when it has waited a while already.
+  #fairWarning(seen) {
+    const { config: { stretch }, level: { warning } } = this;
+    const { track, trucks } = this.sim;
+    const running = seen.filter((c) => !c.car.destroyed && !c.car.ghost && c.before > 0 && !this.canWait(c)).sort((a, b) => a.before - b.before);
+    // Two cars fit through side by side, but only one beside a truck. The rest follow behind.
+    const beside = trucks.list.some((t) => { const d = track.delta(t.s, this.place.s); return d > 0 && d < this.config.attackRange + 30; }) ? 1 : 2;
+    const times = [];
+    for (const c of running) times.push(Math.max(this.#arrival(c), (times[times.length - beside] ?? -1) + 0.2));
+    const needed = Math.max(0, ...times);
+    const patient = this.held < stretch.patience && !running.some((c) => c.speed < stretch.slowSpeed);
+    if (needed <= warning) return warning;
+    if (!patient && needed + 0.1 <= stretch.longest) return needed + 0.1;
+    return null;
+  }
+
+  // --- Attacks ---
+
+  #attack(seen, dt) {
+    const { config, level, sim: { track, trucks } } = this;
+    const { attackRange, safeFront } = config;
+    // Someone has to be there to be attacked
+    const target = seen.some((c) => !c.car.destroyed && !c.car.ghost && c.before > safeFront && c.before - c.speed * level.warning < attackRange + config.eager);
+    if (!target) { this.held = 0; return; }
+    this.held += dt;
+    // Nobody could get past a truck that is in the gap or about to be.
+    if (trucks.list.some((t) => { const d = track.delta(t.s, this.place.s); return d > -t.length - 4 && d < 16; })) return;
+    const warning = this.#fairWarning(seen);
+    if (warning === null) return;
+    const kinds = Object.entries(level.attacks).filter(([kind]) => kind !== this.lastKind || this.random() < 0.3);
+    let pick = this.random() * kinds.reduce((sum, [, share]) => sum + share, 0);
+    const [kind] = kinds.find(([, share]) => (pick -= share) <= 0) ?? kinds[0];
+    this.lastKind = kind;
+    this.#begin(kind, { warning });
+  }
+
+  #begin(kind, details = {}) {
+    const { config, level, sim: { track } } = this;
+    const { attackRange, attackHalfWidth, safeFront } = config;
+    const { strikeAt = 0, active, open } = config[kind];
+    const a = {
+      kind, warning: level.warning, active, open: open * level.openShare, t: 0, struck: false, direction: this.random() < 0.5 ? -1 : 1,
+      from: safeFront, to: attackRange, left: -attackHalfWidth, right: attackHalfWidth, before: strikeAt, lateral: 0,
+      hit: new Set(), close: new Set(), noticed: new Map(), ...details,
+    };
+    const at = track.pointAt(this.place.s - a.before, a.lateral);
+    this.attack = Object.assign(a, { x: at.x, y: at.y, z: at.z, s: track.wrap(this.place.s - a.before) });
+    // Close calls are for cars that come in while it strikes, not for those already under it.
+    a.outside = new Set(this.#seen().filter((c) => c.before > safeFront + 2 && !c.car.destroyed).map((c) => c.i));
+    this.held = 0;
+    this.attacks[kind] += 1;
+    this.#go('attack');
+    this.#emit('warn', { kind, warning: a.warning, s: a.s, cars: a.cars ?? null });
+  }
+
+  // Start an attack by hand, for tests
+  force(kind, details = {}) { this.#begin(kind, details); }
+
+  // Decide now instead of after the usual pause, for tests. Returns true if an attack began.
+  decide(dt = 0) {
+    this.wait = 0;
+    this.#attack(this.#seen(), dt);
+    return this.state === 'attack';
+  }
+
+  #strike(dt) {
+    const a = this.attack;
+    a.t += dt;
+    const since = a.t - a.warning; // negative before the blow
+    if (a.kind === 'sweep') a.at = a.direction * mix(a.left, a.right, clamp(since / a.active, 0, 1)); // sideways place of the arm
+    if (since >= 0) {
+      if (!a.struck) {
+        a.struck = true;
+        this.#emit(a.kind, { x: a.x, z: a.z });
+        if (a.kind === 'kick') this.#launch(a);
+      }
+      if (since < a.active && a.kind !== 'kick') this.#hitArea(a, since);
+    }
+    if (since < a.active) this.#closeCalls(a);
+    if (a.kind === 'stomp' || a.kind === 'kick') this.#moveFoot(a, since);
+    // The hands are stuck in the road beside the gap for a moment
+    if (a.kind === 'slam' && since >= 0 && since < a.active + a.open * 0.75) {
+      for (const side of [-1, 1]) this.#solid(this.#footSpot(side, a.before, side * this.config.slam.hand), this.config.slam.radius);
+    }
+    if (since < a.active + a.open) return;
+    this.attack = null;
+    const [least, most] = this.level.pause;
+    this.wait = mix(least, most, this.random()) * (this.final ? this.config.finalPause : 1);
+    if (a.kind === 'stomp' || a.kind === 'kick') this.wait = Math.min(this.wait, 0.5);
+    this.#go('idle');
+  }
+
+  // Which part of the red area is being hit at this moment?
+  #burning(a, since, before, lateral) {
+    if (before < a.from || before > a.to || lateral < a.left || lateral > a.right) return false;
+    const { slam, sweep, breath } = this.config;
+    if (a.kind === 'slam') { // the shockwave runs outwards from the hands
+      const front = slam.radius + slam.waveSpeed * since;
+      const away = Math.abs(before - a.before);
+      return away < front && away > front - slam.waveWidth;
+    }
+    if (a.kind === 'sweep') { // the arm, with all it tears out of the road, passes from side to side
+      return Math.abs(lateral - a.at) < sweep.thickness;
+    }
+    if (a.kind === 'breath') return before < a.from + ((a.to - a.from) * since) / breath.spreadSeconds;
+    return true; // stomp
+  }
+
+  #hitArea(a, since) {
+    const { cars, race, track, trucks } = this.sim;
+    const touches = (x, z) => {
+      const near = track.nearest(x, z);
+      return this.#burning(a, since, this.before(near.s), near.lateral);
+    };
+    cars.forEach((car, i) => {
+      if (car.destroyed || car.ghost || race.isFinished(i) || Math.hypot(car.x - this.x, car.z - this.z) > a.to + 20) return;
+      if (a.kind === 'stomp' && Math.hypot(car.vx, car.vz) > this.config.stomp.escapeSpeed) return; // just passing
+      if (car.collisionCircles().some((c) => touches(c.x, c.z))) this.#destroy(i, a.kind);
+    });
+    for (const truck of trucks.list) {
+      if (truck.wrecked || !truck.poses.some((p) => Math.hypot(p.x - this.x, p.z - this.z) < a.to + 12 && touches(p.x, p.z))) continue;
+      trucks.wreck(truck);
+      this.#emit('truck', { x: truck.poses[0].x, z: truck.poses[0].z, truck });
+    }
+  }
+
+  #destroy(i, how) {
+    const { cars, track } = this.sim;
+    const car = cars[i];
+    this.attack?.hit.add(i);
+    const { heading } = track.nearest(car.x, car.z);
+    let [vx, vz] = [car.vx * 0.25, car.vz * 0.25];
+    if (how === 'sweep') { // thrown the way the arm goes
+      const push = this.config.sweep.throwSpeed * this.attack.direction;
+      [vx, vz] = [vx - Math.cos(heading) * push, vz + Math.sin(heading) * push];
+      car.lift = 0.02;
+      car.fall = -this.config.sweep.throwUp;
+    } else if (how === 'slam') { car.lift = 0.02; car.fall = -4; }
+    this.sim.destroyCar(i, how, vx, vz);
+    this.#emit('destroyed', { car: i, kind: how, x: car.x, z: car.z });
+  }
+
+  // Through between the legs while it strikes: a bonus, once per attack
+  #closeCalls(a) {
+    const { cars, race } = this.sim;
+    for (const c of this.#seen()) {
+      if (!a.outside.has(c.i) || a.close.has(c.i) || a.hit.has(c.i) || cars[c.i].destroyed) continue;
+      if (c.before > this.config.safeFront - REAR || c.before < -12 || Math.abs(c.lateral) > this.gapHalf || c.speed < 8) continue;
+      a.close.add(c.i);
+      const { nitro } = cars[c.i];
+      nitro.fuel = Math.min(1, nitro.fuel + this.config.closeCallNitro);
+      if (!race.isFinished(c.i)) this.#emit('closecall', { car: c.i });
+    }
+  }
+
+  // --- Under the body ---
+
+  #watchUnder(dt) {
+    const { cars } = this.sim;
+    const { safeFront, underBack, stomp } = this.config;
+    const seen = new Map(this.#seen().map((c) => [c.i, c]));
+    cars.forEach((car, i) => {
+      const c = seen.get(i);
+      const inside = c && !car.destroyed && this.air === 0 && c.before < safeFront + 2 && c.before > -underBack && Math.abs(c.lateral) < this.gapHalf + 1;
+      if (!inside || Math.hypot(car.vx, car.vz) > stomp.movingSpeed) this.under[i] = 0;
+      else this.under[i] += dt;
+    });
+  }
+
+  // Nobody may hide there: a warning, then the foot comes down.
+  #stomp() {
+    const { stomp } = this.config;
+    const cars = this.under.flatMap((t, i) => (t > stomp.after ? [i] : []));
+    if (!cars.length) return false;
+    const { track } = this.sim;
+    const near = track.nearest(this.sim.cars[cars[0]].x, this.sim.cars[cars[0]].z);
+    const before = clamp(this.before(near.s), -this.config.underBack + 2, this.config.safeFront - 1);
+    this.#begin('stomp', {
+      warning: stomp.warning, before, cars, from: before - stomp.reach, to: before + stomp.reach, left: -this.gapHalf, right: this.gapHalf,
+      foot: near.lateral >= 0 ? 0 : 1, lateral: clamp(near.lateral, -1.5, 1.5),
+    });
+    this.under.fill(0);
+    return true;
+  }
+
+  // A truck that stands or lies between the legs is kicked off the road.
+  #kickTruck(dt) {
+    const { trucks, track } = this.sim;
+    const { kick } = this.config;
+    for (const truck of trucks.list) {
+      const nose = track.delta(truck.s, this.place.s);
+      const inside = nose < 14 && nose + truck.length > -this.config.underBack && !truck.flying && (truck.wrecked || truck.speed < 2);
+      const time = inside ? (this.blocked.get(truck) ?? 0) + dt : 0;
+      this.blocked.set(truck, time);
+      if (time < kick.after) continue;
+      // Not into the path of a car, unless the truck has been there too long
+      if (time < kick.patience && this.#seen().some((c) => !c.car.destroyed && c.before > -8 && c.before < 18 + c.speed * 1.7)) continue;
+      const before = clamp(nose + truck.length / 2, -4, 9);
+      this.#begin('kick', {
+        warning: kick.warning, truck, before, lateral: truck.lateral, foot: truck.lateral >= 0 ? 0 : 1, from: 0, to: 0, left: 0, right: 0,
+      });
+      return true;
+    }
+    return false;
+  }
+
+  #launch({ truck }) {
+    this.sim.trucks.kick(truck, this.config.kick);
+    this.blocked.set(truck, 0);
+    this.#emit('truck', { x: truck.poses[0].x, z: truck.poses[0].z, truck });
+  }
+
+  // One foot goes up, comes down on the place, and returns to its own.
+  #moveFoot(a, since) {
+    const foot = this.feet[a.foot];
+    const home = this.#footSpot(foot.side);
+    const to = { x: a.x, z: a.z };
+    const { height } = this.config.stomp;
+    const ease = (t) => t * t * (3 - 2 * t);
+    if (since < 0) {
+      const t = clamp(a.t / a.warning, 0, 1);
+      const over = ease(clamp(t * 1.5, 0, 1));
+      Object.assign(foot, { x: mix(home.x, to.x, over), z: mix(home.z, to.z, over), lift: height * Math.min(1, t * 2.5) * (1 - clamp((t - 0.8) / 0.2, 0, 1) ** 2) + 0.01 });
+      this.swing = { foot: a.foot, t: t * 0.5 };
+    } else {
+      const t = clamp((since - 0.25) / (a.active + a.open - 0.3), 0, 1);
+      Object.assign(foot, { x: mix(to.x, home.x, ease(t)), z: mix(to.z, home.z, ease(t)), lift: Math.sin(Math.PI * t) * height * 0.5 });
+      this.swing = t < 1 ? { foot: a.foot, t: 0.5 + t / 2 } : null;
+    }
+  }
+
+  // --- Legs are as solid as a wall ---
+
+  // Each foot as two round shapes: heel and toes
+  footShapes(foot) {
+    const [sin, cos] = [Math.sin(this.heading), Math.cos(this.heading)];
+    const { footRadius, toes } = this.config;
+    return [
+      { x: foot.x, z: foot.z, radius: footRadius },
+      { x: foot.x + sin * toes.ahead, z: foot.z + cos * toes.ahead, radius: toes.radius },
+    ];
+  }
+
   #touchFeet() {
-    if (this.state === 'rising') return;
-    for (const foot of this.feet) if (foot.lift < 2) this.#solid(foot, this.config.footRadius);
+    for (const foot of this.feet) {
+      if (foot.lift > 0) continue; // on its way: only stamping on a car counts
+      for (const shape of this.footShapes(foot)) this.#solid(shape, shape.radius);
+    }
   }
 
   #solid({ x, z }, radius) {
+    const { legHit } = this.config;
     this.sim.cars.forEach((car, i) => {
-      if (car.lift > 0 || car.held || car.ghost || Math.hypot(car.x - x, car.z - z) > radius + 5) return;
+      if (car.destroyed || car.lift > 0 || Math.hypot(car.x - x, car.z - z) > radius + 5) return;
       for (let k = 0; k < 3; k++) {
         const c = car.collisionCircles()[k];
         const [dx, dz] = [x - c.x, z - c.z];
@@ -234,256 +481,27 @@ export class Monster {
         const depth = r + radius - distance;
         if (depth <= 0) continue;
         const contact = { depth, nx: dx / distance, nz: dz / distance, x: c.x + (dx / distance) * r, z: c.z + (dz / distance) * r };
-        this.sim.reportImpact(i, { kind: 'barrier', ...contact, speed: car.pushOut(contact) });
+        const speed = car.pushOut(contact);
+        if (speed > legHit.destroySpeed && !car.ghost && !this.sim.race.isFinished(i)) { this.#destroy(i, 'leg'); return; }
+        if (speed > legHit.fromSpeed) { car.vx *= legHit.keepSpeed; car.vz *= legHit.keepSpeed; }
+        this.sim.reportImpact(i, { kind: 'barrier', ...contact, speed: speed * legHit.damage });
       }
     });
   }
 
-  // --- Choosing an attack ---
-
-  #attackSomeone() {
-    const { sim, config, warning } = this;
-    const { track, race, cars } = sim;
-    const middle = this.places[this.zone].s;
-    const seen = cars.map((car, i) => {
-      const near = track.nearest(car.x, car.z);
-      const speed = Math.max(0, car.vx * Math.sin(near.heading) + car.vz * Math.cos(near.heading));
-      return { i, car, s: near.s, lateral: near.lateral, speed, at: track.delta(middle, near.s + speed * warning), to: track.delta(near.s, middle) };
-    }).filter(({ i, car }) => !race.isFinished(i) && !car.destroyed && !car.ghost);
-
-    const inReach = seen.filter((c) => Math.abs(c.at) < config.reach && Math.abs(c.lateral) < track.halfWidth + 1);
-    if (!inReach.length) return this.#attackTruck(seen);
-    // Fair shares: fewest attacks first, counting the leader a little lower. If someone with
-    // fewer is about to arrive, wait for them.
-    const leader = seen.reduce((a, b) => (race.players[a.i].position < race.players[b.i].position ? a : b)).i;
-    const share = (c) => this.attacks[c.i] - (c.i === leader ? config.leaderBonus : 0);
-    const allowed = (c) => !(this.recent.length > 1 && this.recent.every((i) => i === c.i));
-    const target = inReach.filter(allowed).sort((a, b) => share(a) - share(b))[0];
-    if (!target) return false;
-    const soon = seen.filter((c) => allowed(c) && c.to > 0 && c.to / Math.max(c.speed, 10) < warning + 6);
-    if (soon.some((c) => share(c) < share(target) - 0.8)) return false;
-
-    const plan = this.#plan(target);
-    if (!plan) return false;
-    this.#begin(plan);
-    this.attacks[target.i] += 1;
-    this.recent = [...this.recent.slice(-1), target.i];
-    return true;
-  }
-
-  // An attack on one car that leaves a way past, or null
-  #plan(target) {
-    const { config, level, sim: { track } } = this;
-    const { slam, sweep, grab } = config;
-    const s = this.places[this.zone].s + clamp(target.at, -config.reach, config.reach);
-    const side = Math.abs(target.lateral) > 0.5 ? Math.sign(target.lateral) : this.random() < 0.5 ? -1 : 1;
-    const pick = this.random();
-    if (pick < level.grab && target.car.nitro.fuel > grab.fuel && !target.car.nitro.active && target.speed > 25) {
-      return { kind: 'grab', target: target.i, s, lateral: target.lateral, left: 0, right: 0, reach: 0, boost: 0 };
+  // Moves a camera out of the legs and planted hands. Pushing outwards in proportion keeps it smooth.
+  keepCameraClear(position, margin = this.config.cameraMargin) {
+    if (!this.active || this.air > 12) return;
+    const round = this.feet.filter((f) => f.lift < 8).flatMap((f) => this.footShapes(f));
+    const a = this.attack;
+    if (a?.kind === 'slam' && a.struck) for (const side of [-1, 1]) round.push({ ...this.#footSpot(side, a.before, side * this.config.slam.hand), radius: this.config.slam.radius });
+    for (const { x, z, radius } of round) {
+      const [dx, dz] = [position.x - x, position.z - z];
+      const distance = Math.hypot(dx, dz) || 1e-6;
+      const need = radius + margin;
+      if (distance >= need) continue;
+      position.x += (dx / distance) * (need - distance);
+      position.z += (dz / distance) * (need - distance);
     }
-    const options = [];
-    for (const at of [side, -side]) {
-      options.push({ kind: 'slam', s, lateral: at * slam.lateral, left: at * slam.lateral - slam.hand, right: at * slam.lateral + slam.hand, reach: slam.hand });
-    }
-    const far = { kind: 'sweep', s, left: sweep.farFrom, right: track.halfWidth - 0.5, reach: sweep.reach };
-    const near = { kind: 'sweep', s, left: -track.halfWidth - 1, right: sweep.nearTo, reach: sweep.reach };
-    const sweeps = side > 0 ? [far, near] : [near, far];
-    const list = pick > 1 - level.sweep ? [...sweeps, ...options] : [options[0], ...sweeps, options[1]];
-    const plan = list.find((p) => this.#wayPast(p));
-    return plan ? { ...plan, target: target.i, direction: this.random() < 0.5 ? -1 : 1 } : null;
-  }
-
-  // Is the free part of the road really free of trucks and wrecks at that moment?
-  #wayPast({ s, left, right }) {
-    const { sim: { track, trucks, cars }, warning } = this;
-    const hw = track.halfWidth;
-    const free = left + hw > hw - right ? [-hw, left] : [right, hw];
-    const blocks = (lateral, half) => lateral + half > free[0] && lateral - half < free[1];
-    return trucks.list.every((t) => {
-      const nose = track.delta(s, t.s + t.speed * warning);
-      const [front, back] = [nose + t.speed * 1.2, nose - t.length];
-      return front < -16 || back > 30 || !(blocks(t.lateral, 1.4) || blocks(t.side * trucks.config.laneOffset, 1.4));
-    }) && cars.every((c) => {
-      if (!c.destroyed) return true;
-      const near = track.nearest(c.x, c.z);
-      return Math.abs(track.delta(s, near.s)) > 25 || !blocks(near.lateral, 1);
-    });
-  }
-
-  // Now and then a truck gets it instead, when no car is close.
-  #attackTruck(cars) {
-    const { sim: { track, trucks }, config, warning } = this;
-    const middle = this.places[this.zone].s;
-    if (cars.some((c) => c.to > -20 && c.to < 260)) return false;
-    const truck = trucks.list.find((t) => !t.wrecked && t.speed > 5 && Math.abs(track.delta(middle, t.s - t.length / 2 + t.speed * warning)) < 12);
-    if (!truck || this.triedTruck === truck) return false;
-    this.triedTruck = truck; // decide once each time one comes past
-    if (this.random() > config.truckChance) return false;
-    const s = truck.s - truck.length / 2 + truck.speed * warning;
-    const { hand } = config.slam;
-    this.#begin({ kind: 'slam', target: null, s, lateral: truck.lateral, left: truck.lateral - hand, right: truck.lateral + hand, reach: hand });
-    return true;
-  }
-
-  #begin(plan) {
-    const { track } = this.sim;
-    const warning = this.warning * (plan.kind === 'grab' ? this.config.grab.warning : 1);
-    const at = track.pointAt(plan.s, plan.lateral ?? (plan.left + plan.right) / 2);
-    this.attack = { ...plan, s: track.wrap(plan.s), x: at.x, y: at.y, z: at.z, warning, t: 0, struck: false, hit: new Set(), near: new Set(), noticed: new Map(), over: 0 };
-    this.#go('attack');
-    this.sim.dangers = [{ ...this.attack, time: warning, car: plan.kind === 'grab' ? plan.target : null }];
-    this.#emit('warn', { kind: plan.kind, target: plan.target, s: plan.s });
-  }
-
-  // Start an attack by hand, for tests: { kind, s, lateral, ... } as made by #plan()
-  force(plan) {
-    this.wait = 0;
-    this.#begin({ target: null, direction: 1, ...plan });
-  }
-
-  // Would a car standing here be hit?
-  threatens(s, lateral) {
-    return this.sim.dangers.some((d) => Math.abs(this.sim.track.delta(d.s, s)) < d.reach + 5 && lateral > d.left - 2 && lateral < d.right + 2);
-  }
-
-  // --- Carrying it out ---
-
-  #strike(dt) {
-    const { attack: a, config } = this;
-    a.t += dt;
-    this.#turn(Math.atan2(a.x - this.x, a.z - this.z), dt, config.turnRate * 1.5);
-    const [danger] = this.sim.dangers;
-    if (danger) danger.time = a.warning - a.t;
-    this[{ slam: 'slam', sweep: 'sweep', grab: 'grab' }[a.kind]](a, dt, danger);
-    if (a.t < a.warning + a.over || !a.struck || a.carrying) return;
-    this.sim.dangers = [];
-    this.attack = null;
-    const [least, most] = this.level.pause;
-    this.wait = mix(least, most, this.random()) * (this.final ? config.final.pause : 1);
-    this.#go('idle');
-  }
-
-  slam(a) {
-    const { slam } = this.config;
-    if (a.t >= a.warning && !a.struck) {
-      a.struck = true;
-      a.over = slam.planted + slam.recover;
-      this.#hitCircle(a, slam.hand);
-      this.#emit('slam', { x: a.x, z: a.z, hits: [...a.hit] });
-      this.#nearMisses(a, slam.hand + slam.nearMiss);
-    }
-    if (a.struck && a.t < a.warning + slam.planted) this.#solid(a, slam.hand * 0.85);
-    else if (a.struck) this.sim.dangers = [];
-  }
-
-  // Everything under the hand
-  #hitCircle(a, radius) {
-    const { cars, trucks } = this.sim;
-    cars.forEach((car, i) => {
-      if (car.destroyed || car.ghost || this.sim.race.isFinished(i)) return;
-      const touched = car.collisionCircles().some((c) => Math.hypot(c.x - a.x, c.z - a.z) < radius + car.config.collisionRadius * 0.8);
-      if (touched) this.#destroy(a, i, 0, 0);
-    });
-    trucks.list.forEach((truck) => { if (!truck.wrecked && trucks.touches(truck, a.x, a.z, radius)) this.#smashTruck(a, truck); });
-  }
-
-  #smashTruck(a, truck) {
-    this.sim.trucks.wreck(truck);
-    this.#emit('truck', { x: a.x, z: a.z, truck });
-  }
-
-  #destroy(a, i, vx, vz) {
-    a.hit.add(i);
-    this.sim.destroyCar(i, a.kind, vx, vz);
-    this.#emit('destroyed', { car: i, kind: a.kind, x: this.sim.cars[i].x, z: this.sim.cars[i].z });
-  }
-
-  #nearMisses(a, radius) {
-    this.sim.cars.forEach((car, i) => {
-      if (Math.hypot(car.x - a.x, car.z - a.z) < radius) this.#nearMiss(a, i);
-    });
-  }
-
-  #nearMiss(a, i) {
-    const car = this.sim.cars[i];
-    if (a.hit.has(i) || a.near.has(i) || car.destroyed || car.ghost || this.sim.race.isFinished(i)) return;
-    a.near.add(i);
-    car.nitro.fuel = Math.min(1, car.nitro.fuel + this.config.nearMissNitro);
-    this.#emit('nearmiss', { car: i });
-  }
-
-  // The low arm passes along the road while a.progress goes from 0 to 1.
-  sweep(a) {
-    const { sweep } = this.config;
-    if (a.t < a.warning) return;
-    const { track, cars, trucks } = this.sim;
-    if (!a.struck) {
-      a.struck = true;
-      a.over = sweep.seconds + sweep.recover;
-      this.#emit('sweep', { x: a.x, z: a.z });
-    }
-    a.progress = clamp((a.t - a.warning) / sweep.seconds, 0, 1);
-    if (a.progress >= 1) { this.sim.dangers = []; return; }
-    a.at = a.direction * a.reach * (2 * a.progress - 1);
-    const speed = (a.direction * a.reach * 2) / sweep.seconds;
-    const touches = (x, z, r) => {
-      const near = track.nearest(x, z);
-      return Math.abs(track.delta(a.s + a.at, near.s)) < sweep.thickness + r && near.lateral > a.left - r && near.lateral < a.right + r;
-    };
-    cars.forEach((car, i) => {
-      if (car.destroyed || car.ghost || this.sim.race.isFinished(i)) return;
-      const r = car.config.collisionRadius * 0.8;
-      if (car.collisionCircles().some((c) => touches(c.x, c.z, r))) {
-        const { heading } = track.nearest(car.x, car.z);
-        this.#destroy(a, i, Math.sin(heading) * speed * 0.8, Math.cos(heading) * speed * 0.8);
-      } else if (touches(car.x, car.z, 4.5)) this.#nearMiss(a, i);
-    });
-    trucks.list.forEach((truck) => {
-      if (!truck.wrecked && truck.poses.some((p) => touches(p.x, p.z, 2.5))) this.#smashTruck(a, truck);
-    });
-  }
-
-  // The hand follows one car and closes on it, unless its nitro has been burning long enough.
-  grab(a, dt, danger) {
-    const { grab } = this.config;
-    const { track, cars } = this.sim;
-    const car = cars[a.target];
-    if (a.t < a.warning) {
-      if (car.nitro.active) a.boost += dt;
-      const near = track.nearest(car.x, car.z);
-      a.escaping = a.boost >= grab.escapeSeconds;
-      if (!a.escaping) Object.assign(a, { x: car.x, z: car.z, y: car.y, s: near.s, lateral: near.lateral });
-      if (danger) danger.s = near.s;
-      return;
-    }
-    if (!a.struck) {
-      a.struck = true;
-      a.over = grab.recover;
-      this.sim.dangers = [];
-      const place = track.delta(this.places[this.zone].s, a.s);
-      const reachable = Math.abs(place) < this.config.reach + 14 && Math.abs(a.lateral) < track.halfWidth + 4;
-      if (a.escaping || !reachable || car.destroyed || car.ghost) {
-        this.#emit('escaped', { car: a.target, x: a.x, z: a.z });
-        if (a.escaping) this.#nearMiss(a, a.target);
-        return;
-      }
-      this.#destroy(a, a.target, 0, 0);
-      a.carrying = true;
-      a.from = { x: car.x, z: car.z };
-      car.held = true;
-    }
-    if (!a.carrying) return;
-    // Crushed, lifted towards the monster, then dropped beside the road
-    const t = a.t - a.warning;
-    const up = clamp((t - grab.squeeze) / grab.liftSeconds, 0, 1);
-    const ease = up * up * (3 - 2 * up);
-    const drop = track.pointAt(a.s, -track.halfWidth - 3.5);
-    car.x = mix(a.from.x, drop.x, ease);
-    car.z = mix(a.from.z, drop.z, ease);
-    car.lift = ease * grab.height;
-    if (t < grab.squeeze + grab.liftSeconds + grab.hold) return;
-    a.carrying = false;
-    a.over = a.t - a.warning + grab.recover;
-    car.held = false; // falls from here
   }
 }

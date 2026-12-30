@@ -12,6 +12,7 @@ export class MonsterModel {
     this.groundAt = groundAt;
     this.group = new THREE.Group();
     this.group.visible = false;
+    this.group.scale.setScalar(config.scale);
     scene.add(this.group);
     this.pose = new MonsterPose(monster, track, groundAt); // also tells effects where the hands are
     if (glb) this.#useGlb(glb);
@@ -42,7 +43,7 @@ export class MonsterModel {
 
   #useGlb({ scene, animations }) {
     const box = new THREE.Box3().setFromObject(scene);
-    const scale = this.config.height / (box.max.y - box.min.y);
+    const scale = this.config.height / this.config.scale / (box.max.y - box.min.y); // the group is scaled too
     const centre = box.getCenter(new THREE.Vector3());
     const holder = new THREE.Group();
     scene.position.sub(new THREE.Vector3(centre.x, box.min.y, centre.z));
@@ -53,7 +54,7 @@ export class MonsterModel {
     this.bones = [];
     this.mixer = new THREE.AnimationMixer(scene);
     this.clips = {};
-    for (const name of ['idle', 'walk', 'roar', 'slam', 'sweep', 'grab']) {
+    for (const name of ['idle', 'walk', 'roar', 'slam', 'sweep', 'breath', 'stomp']) {
       const clip = animations.find((a) => a.name.toLowerCase().includes(name));
       if (clip) this.clips[name] = this.mixer.clipAction(clip);
     }
@@ -62,8 +63,8 @@ export class MonsterModel {
   // The file's own animations, stretched so that blows land in time
   #playClip(dt) {
     const { monster: m, clips } = this;
-    const name = m.attack?.kind ?? { walking: 'walk', roar: 'roar', rising: 'roar' }[m.state] ?? 'idle';
-    const action = clips[name] ?? clips.idle;
+    const name = m.attack ? { kick: 'stomp' }[m.attack.kind] ?? m.attack.kind : ['roar', 'dropping'].includes(m.state) ? 'roar' : 'idle';
+    const action = clips[name] ?? { breath: clips.roar, stomp: clips.walk }[name] ?? clips.idle;
     if (action && action !== this.playing) {
       action.reset().play();
       if (this.playing) this.playing.crossFadeTo(action, 0.3);
@@ -78,8 +79,8 @@ export class MonsterModel {
     this.group.visible = m.active;
     if (!m.active) return;
     pose.update(dt);
-    this.group.position.set(m.x, pose.ground + pose.body.rise, m.z);
-    this.group.rotation.y = m.heading;
+    this.group.position.set(m.x, pose.ground + m.air, m.z);
+    this.group.rotation.set(0, m.heading, 0); // all three: slow motion restores the turn as a quaternion
     if (this.mixer) { this.#playClip(dt); return; }
     pose.bones.forEach(({ position, quaternion }, i) => {
       this.bones[i].position.copy(position);
@@ -108,7 +109,7 @@ export class MonsterModel {
   // A point fixed to a bone, in the world: for smoke and embers
   place(bone, x, y, z) {
     const { position, quaternion } = this.pose.bones[bone];
-    return new THREE.Vector3(x, y, z).applyQuaternion(quaternion).add(position)
+    return new THREE.Vector3(x, y, z).applyQuaternion(quaternion).add(position).multiplyScalar(this.config.scale)
       .applyAxisAngle(new THREE.Vector3(0, 1, 0), this.monster.heading).add(this.group.position);
   }
 }

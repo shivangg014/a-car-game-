@@ -26,8 +26,7 @@ export class CarPhysics {
   // As good as new
   repair() {
     this.destroyed = 0; // seconds since it was wrecked, or 0
-    this.wreckedBy = null; // 'slam', 'sweep' or 'grab'
-    this.held = false; // in the monster's hand
+    this.wreckedBy = null; // 'slam', 'sweep', 'breath', 'stomp' or 'leg'
     this.lift = 0; // height above the ground
     this.fall = 0; // speed of falling
     this.protection = 0; // seconds left in which nothing can touch it
