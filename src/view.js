@@ -7,8 +7,10 @@ import { ChaseCamera } from './chaseCamera.js';
 import { createEnvironment } from './environment.js';
 import { IndoorShading } from './indoorShading.js';
 import { Particles } from './particles.js';
+import { createRoadside } from './roadside.js';
 import { RenderPipeline } from './renderPipeline.js';
 import { SpeedLines } from './speedLines.js';
+import { Forest } from './trees.js';
 import { createTrackMesh } from './trackMesh.js';
 import { createTunnelMeshes } from './tunnelMesh.js';
 import { createWorldMaterials } from './worldMaterials.js';
@@ -35,6 +37,9 @@ export class View {
     const materials = createWorldMaterials(images, this.indoors);
     this.scene.add(createTrackMesh(simulation.track, materials));
     this.tunnelMeshes = createTunnelMeshes(this.scene, simulation.tunnels, this.indoors, materials);
+
+    this.roadside = createRoadside(this.scene, simulation.track, simulation.scenery);
+    this.forest = new Forest(this.scene, this.renderer, simulation.scenery, images, simulation.cars.length);
 
     this.models = simulation.cars.map((_, i) => new CarModel(i, {
       config: config.carModel,
@@ -76,6 +81,7 @@ export class View {
     shadow.map?.dispose();
     shadow.map = null;
     this.particles.amount = this.quality.particles;
+    this.forest.setQuality(this.quality);
     this.resize();
     this.#prepareEffects();
   }
@@ -163,6 +169,8 @@ export class View {
     this.particles.update(dt);
     this.indoors.update(dt);
     this.tunnelMeshes.update();
+    this.forest.update(dt);
+    this.poses.forEach((pose, i) => this.forest.updateView(i, pose));
     this.pipeline.render((i) => {
       this.#aimShadows(this.poses[i]);
       this.#setHaze(this.carIndoors[i].darkness);

@@ -4,6 +4,7 @@ import { CONFIG } from './config.js';
 import { CarPhysics, NEUTRAL_CONTROLS, collideCars } from './carPhysics.js';
 import { Obstacles } from './obstacles.js';
 import { Race } from './race.js';
+import { Scenery } from './scenery.js';
 import { Track } from './track.js';
 import { Tunnels } from './tunnels.js';
 
@@ -14,6 +15,8 @@ export class Simulation {
     this.obstacles = new Obstacles(this.track);
     this.tunnels = new Tunnels(this.track, config.tunnels);
     this.tunnels.addObstacles(this.obstacles);
+    this.scenery = new Scenery(this.track, this.tunnels, config.scenery);
+    this.scenery.addObstacles(this.obstacles);
     this.cars = [new CarPhysics(config.car), new CarPhysics(config.car)];
     this.race = new Race(this.track, this.cars.length, config.race);
     this.impacts = [];

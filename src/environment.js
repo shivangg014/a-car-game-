@@ -1,8 +1,7 @@
-// Scenery and light: sky, sun, grass, trees and the fence round the map.
+// Scenery and light: sky, sun, grass and the fence round the map.
 import * as THREE from 'three';
 import { createSky } from './sky.js';
 import { groundGeometry } from './groundMesh.js';
-import { seededRandom } from './random.js';
 import { speckledTexture } from './textures.js';
 
 // Returns { sun } so the view can keep its shadows centred on each player.
@@ -13,7 +12,6 @@ export function createEnvironment(scene, renderer, track, config) {
   const sun = addSun(scene, config);
   addGrass(scene, track);
   addFence(scene, track);
-  addTrees(scene, track, config);
   return { sun };
 }
 
@@ -72,40 +70,6 @@ function addFence(scene, track) {
     });
   });
   for (const mesh of [rails, posts]) {
-    mesh.castShadow = true;
-    scene.add(mesh);
-  }
-}
-
-function addTrees(scene, track, config) {
-  const random = seededRandom(config.randomSeed);
-  const { minX, maxX, minZ, maxZ } = track.bounds;
-  const spots = [];
-  for (let tries = 0; spots.length < config.treeCount && tries < config.treeCount * 50; tries++) {
-    // Reaching a little past the fence makes the map feel less boxed in.
-    const x = minX - 60 + random() * (maxX - minX + 120);
-    const z = minZ - 60 + random() * (maxZ - minZ + 120);
-    if (track.nearest(x, z).distance < track.halfWidth + config.treeRoadClearance) continue;
-    spots.push({ x, z, scale: 0.8 + random() * 0.8, turn: random() * Math.PI * 2 });
-  }
-
-  const parts = [
-    { geometry: new THREE.CylinderGeometry(0.3, 0.42, 2, 6).translate(0, 1, 0), color: 0x7a5533 },
-    { geometry: new THREE.ConeGeometry(2.3, 3.6, 7).translate(0, 3.4, 0), color: 0x2f7038 },
-    { geometry: new THREE.ConeGeometry(1.7, 3, 7).translate(0, 5.4, 0), color: 0x3a8344 },
-  ];
-  const place = new THREE.Object3D();
-  for (const { geometry, color } of parts) {
-    const mesh = new THREE.InstancedMesh(
-      geometry, new THREE.MeshLambertMaterial({ color, flatShading: true }), spots.length,
-    );
-    spots.forEach((spot, i) => {
-      place.position.set(spot.x, track.groundAt(spot.x, spot.z) - 0.05, spot.z);
-      place.rotation.y = spot.turn;
-      place.scale.setScalar(spot.scale);
-      place.updateMatrix();
-      mesh.setMatrixAt(i, place.matrix);
-    });
     mesh.castShadow = true;
     scene.add(mesh);
   }

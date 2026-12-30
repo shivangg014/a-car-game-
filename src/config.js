@@ -225,10 +225,24 @@ export const CONFIG = {
     },
   },
 
+  // What stands beside the road. Trees, barriers, signs and lamp posts are solid.
+  scenery: {
+    randomSeed: 7, // change for a different layout
+    treeCount: 1300,
+    treeRoadClearance: 7.5, // minimum distance from the road edge to a trunk
+    bushCount: 700, // bushes are not solid
+    bushRoadClearance: 5,
+    barrierBendRadius: 150, // bends tighter than this get a barrier on the outside
+    barrierRunOn: 22, // barriers continue this far past the bend
+    barrierGap: 3.4, // distance from the road edge to a barrier
+    tightCornerRadius: 62, // bends tighter than this get arrow boards and a warning sign
+    lampSections: [ // stretches with street lamps, as places on the lap (0-1)
+      { from: 0.94, to: 0.1 }, { from: 0.29, to: 0.355 }, { from: 0.6, to: 0.66 }, { from: 0.8, to: 0.87 },
+    ],
+    lampPostSpacing: 32,
+  },
+
   environment: {
-    treeCount: 170,
-    treeRoadClearance: 9, // minimum distance from the road edge to a tree
-    randomSeed: 7, // change for a different tree layout
     skyTop: '#1f5fbe',
     skyHorizon: '#bcd6ec',
     cloudAmount: 0.4, // 0 = clear sky, 1 = overcast
@@ -251,6 +265,8 @@ export const CONFIG = {
       shadowMapSize: 1024,
       bloom: false,
       particles: 0.4, // share of sparks and debris
+      treeNear: 32, // detailed trees up to this distance (metres)
+      treeMiddle: 90, // simpler trees up to this distance, then flat pictures
     },
     high: {
       maxPixelRatio: 1.5,
@@ -258,6 +274,8 @@ export const CONFIG = {
       shadowMapSize: 4096,
       bloom: true,
       particles: 1,
+      treeNear: 60,
+      treeMiddle: 190,
     },
   },
 

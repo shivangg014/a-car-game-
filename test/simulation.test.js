@@ -250,6 +250,39 @@ test('nothing solid can be driven through, from any side, at full nitro speed', 
   }
 });
 
+test('trees: none on or right beside the road or in a tunnel, and every trunk is solid', () => {
+  const sim = new Simulation();
+  const { track, scenery, tunnels, obstacles } = sim;
+  assert.ok(scenery.trees.length > 1000 && scenery.barriers.length > 4 && scenery.signs.length > 6);
+  assert.equal(new Set(scenery.trees.map((t) => t.kind)).size, 4);
+  for (const { x, z } of [...scenery.trees, ...scenery.bushes]) {
+    assert.ok(track.nearest(x, z).distance > track.halfWidth + 4.9);
+    assert.ok(!tunnels.onBank(x, z));
+  }
+  for (const b of scenery.barriers) assert.ok(Math.abs(b.lateral) > track.halfWidth + 1);
+
+  // Drive at trees at full nitro speed: the trunk must never end up inside or behind the car.
+  const car = new CarPhysics();
+  const top = CONFIG.car.topSpeed * (1 + CONFIG.nitro.topSpeedBoost) * 1.1;
+  scenery.trees.forEach((tree, i) => {
+    if (i % 4) return;
+    const heading = i * 0.7;
+    const offset = ((i % 5) - 2) * 0.35; // some hits off centre
+    const [sin, cos] = [Math.sin(heading), Math.cos(heading)];
+    car.placeAt({ x: tree.x - sin * 4.2 - cos * offset, z: tree.z - cos * 4.2 + sin * offset, heading });
+    obstacles.collide(car); // moved clear of any neighbouring tree
+    car.vx = sin * top;
+    car.vz = cos * top;
+    for (let t = 0; t < 0.4; t += DT) {
+      car.step(GAS, false, DT);
+      obstacles.collide(car);
+      for (const c of car.collisionCircles()) {
+        assert.ok(Math.hypot(c.x - tree.x, c.z - tree.z) > tree.trunk + 0.35, 'trunk stays outside the car');
+      }
+    }
+  });
+});
+
 test('tunnels: dark inside only, and the camera is kept off walls and ceiling', () => {
   const { track, tunnels } = new Simulation();
   assert.equal(tunnels.list.length, 2);
