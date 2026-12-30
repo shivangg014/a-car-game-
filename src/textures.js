@@ -12,7 +12,7 @@ export function seededRandom(seed) {
   };
 }
 
-function canvasTexture(width, height, draw) {
+export function canvasTexture(width, height, draw) {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -51,15 +51,13 @@ export function checkerTexture(columns, rows) {
   return texture;
 }
 
-// Vertical gradient used as an all-round sky.
-export function skyTexture(top, horizon) {
-  const texture = canvasTexture(16, 512, (ctx, w, h) => {
-    const gradient = ctx.createLinearGradient(0, 0, 0, h / 2);
-    gradient.addColorStop(0, top);
-    gradient.addColorStop(1, horizon);
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, w, h);
+// Rounded dark patch that fades out at the edges; only its transparency is used.
+export function contactShadowTexture() {
+  return canvasTexture(128, 256, (ctx, w, h) => {
+    ctx.filter = 'blur(13px)';
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.roundRect(w * 0.18, h * 0.1, w * 0.64, h * 0.8, 24);
+    ctx.fill();
   });
-  texture.mapping = THREE.EquirectangularReflectionMapping;
-  return texture;
 }

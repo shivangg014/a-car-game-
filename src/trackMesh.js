@@ -50,7 +50,7 @@ export function createTrackMesh(track) {
     return mesh;
   };
 
-  const asphalt = speckledTexture('#4a4d52', ['#42454a', '#53565c', '#4e5156'], { count: 7000 });
+  const asphalt = speckledTexture('#4a4d52', ['#42454a', '#53565c', '#4e5156'], { count: 90000, size: 1024 });
   add(ribbon(track, -half, half), groundMaterial({ map: asphalt }), LAYER.ROAD);
 
   const white = groundMaterial({ color: 0xf2f2f2 });

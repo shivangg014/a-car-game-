@@ -1,42 +1,59 @@
 // Draws the simulation: one scene, two cameras side by side.
 import * as THREE from 'three';
-import { CarModel } from './carModel.js';
+import { prepareCarGlb } from './car/carGltf.js';
+import { CarModel } from './car/carModel.js';
 import { ChaseCamera } from './chaseCamera.js';
 import { createEnvironment } from './environment.js';
+import { RenderPipeline } from './renderPipeline.js';
 import { createTrackMesh } from './trackMesh.js';
 
 export class View {
-  constructor(canvas, simulation, config) {
+  // carGlb: optional scene from loadCarGlb()
+  constructor(canvas, simulation, config, quality, carGlb = null) {
     this.simulation = simulation;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, config.display.maxPixelRatio));
+    this.config = config;
+    this.renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance' });
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.renderer.shadowMap.autoUpdate = false; // refreshed once per frame, not once per view
-    this.renderer.setScissorTest(true);
+    this.pipeline = new RenderPipeline(this.renderer, config.effects);
 
     this.scene = new THREE.Scene();
-    createEnvironment(this.scene, simulation.track, config.environment);
+    this.sun = createEnvironment(this.scene, this.renderer, simulation.track, config.environment).sun;
     this.scene.add(createTrackMesh(simulation.track));
 
-    this.models = simulation.cars.map((_, i) => new CarModel(config.carModel.playerColors[i]));
+    this.models = simulation.cars.map((_, i) => new CarModel(i, {
+      config: config.carModel,
+      glb: carGlb && prepareCarGlb(carGlb, config.carModel.playerColors[i], config.carModel),
+    }));
     this.models.forEach((m) => this.scene.add(m.group));
     this.cameras = simulation.cars.map(() => new ChaseCamera(config.camera, config.car.topSpeed));
 
     window.addEventListener('resize', () => this.resize());
+    this.setQuality(quality);
+  }
+
+  setQuality(name) {
+    this.quality = this.config.quality[name];
+    const { shadow } = this.sun;
+    shadow.mapSize.setScalar(this.quality.shadowMapSize);
+    shadow.map?.dispose();
+    shadow.map = null;
     this.resize();
   }
 
   resize() {
     this.width = Math.max(2, window.innerWidth);
     this.height = Math.max(1, window.innerHeight);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.quality.maxPixelRatio));
     this.renderer.setSize(this.width, this.height, false);
+    const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    this.pipeline.configure(size.x, size.y, this.quality);
   }
 
   // alpha: how far (0-1) we are between the last two physics steps.
   render(alpha, dt) {
-    const half = this.width / 2;
-    this.simulation.cars.forEach((car, i) => {
+    const aspect = this.width / 2 / this.height;
+    this.poses = this.simulation.cars.map((car, i) => {
       if (car.teleported) {
         car.teleported = false;
         this.cameras[i].snap(car);
@@ -51,14 +68,22 @@ export class View {
       model.group.position.set(pose.x, 0, pose.z);
       model.group.rotation.y = pose.heading;
       model.update(car, dt);
-      this.cameras[i].update(pose, car.forwardSpeed, half / this.height, dt);
+      this.cameras[i].update(pose, car.forwardSpeed, aspect, dt);
+      return pose;
     });
+    this.pipeline.render((i) => {
+      this.#aimShadows(this.poses[i]);
+      this.renderer.render(this.scene, this.cameras[i].camera);
+    });
+  }
 
-    this.renderer.shadowMap.needsUpdate = true;
-    this.cameras.forEach(({ camera }, i) => {
-      this.renderer.setViewport(i * half, 0, half, this.height);
-      this.renderer.setScissor(i * half, 0, half, this.height);
-      this.renderer.render(this.scene, camera);
-    });
+  // Shadows only cover the area around one player at a time, which keeps them sharp.
+  #aimShadows({ x, z, heading }) {
+    const { shadowReach, sunPosition } = this.config.environment;
+    const ahead = shadowReach * 0.6;
+    // Move in whole steps so shadow edges don't shimmer as the car drives.
+    const snap = (v) => Math.round(v / 2) * 2;
+    this.sun.target.position.set(snap(x + Math.sin(heading) * ahead), 0, snap(z + Math.cos(heading) * ahead));
+    this.sun.position.set(...sunPosition).normalize().multiplyScalar(220).add(this.sun.target.position);
   }
 }

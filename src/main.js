@@ -1,24 +1,33 @@
 // Main loop and game states: menu -> racing <-> paused -> results.
+import { loadCarGlb } from './car/carGltf.js';
 import { CONFIG } from './config.js';
 import { Hud } from './hud.js';
 import { Input } from './input.js';
-import { Dialog, StartScreen, resultsTable } from './screens.js';
+import { Dialog, QualityPicker, StartScreen, resultsTable } from './screens.js';
 import { Simulation } from './simulation.js';
 import { View } from './view.js';
 
 const { timestep, maxFrameTime } = CONFIG.simulation;
 const RESET_KEYS = { pad1: 'Triangle', pad2: 'Triangle', wasd: 'R', arrows: 'Backspace' };
 
+const QUALITY_KEY = 'racer-quality';
+const loadQuality = () => (localStorage.getItem(QUALITY_KEY) === 'low' ? 'low' : 'high');
+
 class Game {
-  constructor() {
+  constructor(carGlb) {
     this.input = new Input();
     this.simulation = new Simulation();
-    this.view = new View(document.getElementById('view'), this.simulation, CONFIG);
+    const quality = loadQuality();
+    this.view = new View(document.getElementById('view'), this.simulation, CONFIG, quality, carGlb);
     this.hud = new Hud(this.simulation, CONFIG);
     this.dialog = new Dialog();
     this.startScreen = new StartScreen(this.input, (devices) => {
       this.devices = [...devices];
       this.startRace();
+    });
+    new QualityPicker(quality, (name) => {
+      localStorage.setItem(QUALITY_KEY, name);
+      this.view.setQuality(name);
     });
     this.devices = this.startScreen.devices;
     this.accumulator = 0;
@@ -137,7 +146,7 @@ class Game {
   }
 }
 
-const game = new Game();
+const game = new Game(await loadCarGlb(CONFIG.carModel.glb.url));
 if (import.meta.env.DEV) window.game = game; // for poking at from the console
 
 function loop(now) {

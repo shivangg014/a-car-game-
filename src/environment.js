@@ -1,37 +1,38 @@
 // Scenery and light: sky, sun, grass, trees and the fence round the map.
 import * as THREE from 'three';
-import { seededRandom, skyTexture, speckledTexture } from './textures.js';
+import { createSky } from './sky.js';
+import { seededRandom, speckledTexture } from './textures.js';
 import { LAYER, groundMaterial } from './trackMesh.js';
 
-export function createEnvironment(scene, track, config) {
-  scene.background = skyTexture(config.skyTop, config.skyHorizon);
+// Returns { sun } so the view can keep its shadows centred on each player.
+export function createEnvironment(scene, renderer, track, config) {
+  createSky(scene, renderer, config);
   scene.fog = new THREE.Fog(config.skyHorizon, config.fogNear, config.fogFar);
 
   const { minX, maxX, minZ, maxZ } = track.bounds;
   const map = {
     x: (minX + maxX) / 2, z: (minZ + maxZ) / 2, width: maxX - minX, depth: maxZ - minZ,
   };
-  addLights(scene, map, config);
+  const sun = addSun(scene, config);
   addGrass(scene, map);
   addFence(scene, map);
   addTrees(scene, track, config);
+  return { sun };
 }
 
-function addLights(scene, map, config) {
+function addSun(scene, config) {
   scene.add(new THREE.HemisphereLight(0xcfe8ff, 0x5f7a45, config.ambientIntensity));
-
-  const sun = new THREE.DirectionalLight(0xfff2d9, config.sunIntensity);
-  sun.target.position.set(map.x, 0, map.z);
-  sun.position.set(...config.sunPosition).add(sun.target.position);
-  // One shadow map covers the whole track, so it can be shared by both views.
+  const sun = new THREE.DirectionalLight(config.sunColor, config.sunIntensity);
   sun.castShadow = true;
-  sun.shadow.mapSize.setScalar(config.shadowMapSize);
-  const reach = Math.hypot(map.width, map.depth) / 2;
+  const reach = config.shadowReach;
   Object.assign(sun.shadow.camera, {
-    left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: reach * 3,
+    left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 500,
   });
-  sun.shadow.normalBias = 0.12;
+  sun.shadow.radius = config.shadowSoftness;
+  sun.shadow.normalBias = 0.035;
+  sun.shadow.bias = -0.0002;
   scene.add(sun, sun.target);
+  return sun;
 }
 
 function addGrass(scene, map) {

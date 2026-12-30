@@ -85,6 +85,24 @@ export class StartScreen {
   }
 }
 
+// Low / High graphics buttons on the start screen.
+export class QualityPicker {
+  constructor(current, onChange) {
+    this.buttons = [...$('quality').querySelectorAll('button')];
+    for (const button of this.buttons) {
+      button.addEventListener('click', () => {
+        this.#select(button.value);
+        onChange(button.value);
+      });
+    }
+    this.#select(current);
+  }
+
+  #select(name) {
+    for (const b of this.buttons) b.setAttribute('aria-pressed', String(b.value === name));
+  }
+}
+
 export class Dialog {
   constructor() {
     this.root = $('dialog');

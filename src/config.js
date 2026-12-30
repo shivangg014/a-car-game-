@@ -90,29 +90,71 @@ export const CONFIG = {
   },
 
   carModel: {
-    playerColors: [0xe02a2a, 0x2a62e8], // P1 red, P2 blue
-    wheelRadius: 0.38, // also sets how fast wheels appear to spin
-    wheelWidth: 0.3,
+    playerColors: [0xa80410, 0x0734a4], // P1 red, P2 blue
+    plates: ['PL4YER 1', 'PL4YER 2'], // number plate text
+    seatColors: [0x5a0d10, 0x142c66],
+    caliperColor: 0xf2b705,
+    wheelRadius: 0.35, // also sets how fast wheels appear to spin
+    wheelWidth: 0.27,
+    archRadius: 0.405, // wheel arch opening
     axleOffset: 1.3, // front and rear axle distance from the car centre
-    trackWidth: 1.7, // distance between left and right wheels
+    trackWidth: 1.62, // distance between left and right wheels
+    paintMetalness: 0.72, // 0 = plain gloss, 1 = pure metal
+    paintRoughness: 0.34, // of the colour layer under the clear coat
+    paintFlakes: 0.07, // strength of the metallic sparkle
+    reflectionStrength: 1.15, // surroundings reflected in the paint
+    glassTint: 0.62, // 0 = clear, 1 = black
+    contactShadow: 0.75, // darkness of the soft shadow under the car
+    glb: {
+      url: '/models/car.glb', // used instead of the built-in car if this file exists
+      length: 4.4, // scale the model to this many metres
+      reversed: false, // set true if the model drives backwards
+      paintMaterial: /paint|body|carros/i, // materials with these names get the player colour
+    },
   },
 
   environment: {
     treeCount: 170,
     treeRoadClearance: 9, // minimum distance from the road edge to a tree
     randomSeed: 7, // change for a different tree layout
-    skyTop: '#3f8fe0',
-    skyHorizon: '#cfe6f5',
+    skyTop: '#1f5fbe',
+    skyHorizon: '#bcd6ec',
+    cloudAmount: 0.4, // 0 = clear sky, 1 = overcast
     fogNear: 250, // where distance haze begins
-    fogFar: 900, // where haze is complete
-    sunPosition: [140, 200, 90], // direction of sunlight, from the map centre
-    sunIntensity: 2.6,
-    ambientIntensity: 1.5,
-    shadowMapSize: 4096, // lower to 2048 if the game runs slowly
+    fogFar: 1000, // where haze is complete
+    sunPosition: [140, 105, 90], // direction of sunlight
+    sunColor: 0xffe2b8,
+    sunIntensity: 4.2,
+    ambientIntensity: 0.9,
+    shadowReach: 75, // shadows are drawn this far around each player's view
+    shadowSoftness: 2.5, // blur of shadow edges
+  },
+
+  // Graphics quality, chosen on the start screen.
+  quality: {
+    low: {
+      maxPixelRatio: 1, // caps Retina resolution
+      antialias: 0, // samples per pixel: 0, 2 or 4
+      shadowMapSize: 1024,
+      bloom: false,
+    },
+    high: {
+      maxPixelRatio: 1.5,
+      antialias: 4,
+      shadowMapSize: 4096,
+      bloom: true,
+    },
+  },
+
+  effects: {
+    exposure: 1.0, // overall brightness
+    bloomThreshold: 2.2, // only things brighter than this glow (sunlit white is about 1.2)
+    brightnessLimit: 7, // caps sun glints so they sparkle rather than flare
+    bloomStrength: 0.22,
+    bloomRadius: 0.35,
   },
 
   display: {
-    maxPixelRatio: 1.5, // caps Retina resolution; lower for speed, 2 for sharpest
     minimapSize: 190, // minimap width in pixels
   },
 };
