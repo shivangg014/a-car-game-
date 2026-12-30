@@ -48,7 +48,10 @@ export function createTunnelMeshes(scene, tunnels, indoors, materials) {
       const uneven = smooth(0, 14, Math.min(s - from, to - s)) * smooth(0, 3, height);
       return [l, height - 0.6 + uneven * (1.1 + noise2(p.x / 11, p.z / 11) * 1.5)];
     });
-    for (const g of stripPieces(track, bank, { ...range, step: 3 })) add(g, materials.bank, { cast: true });
+    for (const g of stripPieces(track, bank, { ...range, step: 3 })) {
+      g.setAttribute('edge', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.uv.count).fill(30), 1));
+      add(g, materials.ground, { cast: true });
+    }
 
     add(entrance(tunnels, from, false), materials.entrance, { cast: true });
     add(entrance(tunnels, to, true), materials.entrance, { cast: true });

@@ -7,12 +7,13 @@ import { canvasTexture } from './textures.js';
 const LAMP_HEIGHT = 7.6;
 const ARM = 2.6; // how far the lamp reaches over the road
 
-export function createRoadside(scene, track, scenery) {
+export function createRoadside(scene, track, scenery, config) {
   const steel = new THREE.MeshStandardMaterial({ color: 0x9ba1a6, metalness: 0.75, roughness: 0.42, side: THREE.DoubleSide });
   const dark = new THREE.MeshStandardMaterial({ color: 0x4e5358, metalness: 0.6, roughness: 0.55 });
   addBarriers(scene, track, scenery.barriers, steel, dark);
   addSigns(scene, scenery.signs, dark);
-  return { lamps: addLampPosts(scene, scenery.lampPosts, dark) };
+  const { glow, spots } = addLampPosts(scene, scenery.lampPosts, dark);
+  return new StreetLamps(scene, track, spots, glow, config);
 }
 
 const place = new THREE.Object3D();
@@ -147,5 +148,66 @@ function addLampPosts(scene, posts, metal) {
   instances(scene, mergeGeometries([pole, base, arm, head]), metal, posts, turned);
   const glow = new THREE.MeshBasicMaterial({ color: 0x8d8f8c });
   instances(scene, new THREE.BoxGeometry(0.66, 0.05, 0.22).translate(ARM, LAMP_HEIGHT - 0.06, 0), glow, posts, turned, { cast: false });
-  return { glow, height: LAMP_HEIGHT, arm: ARM };
+  // Where each lamp hangs over the road
+  const spots = posts.map((p) => {
+    const toRoad = p.side > 0 ? 1 : -1;
+    return { x: p.x + Math.cos(p.heading) * ARM * toRoad, z: p.z - Math.sin(p.heading) * ARM * toRoad };
+  });
+  return { glow, spots };
+}
+
+// Street lamps at night. Instead of real lights, each lamp has a soft patch that multiplies
+// the brightness of the road and grass under it, so all the surface detail stays visible.
+class StreetLamps {
+  constructor(scene, track, spots, glow, config) {
+    this.spots = spots;
+    this.glow = glow;
+    this.config = config;
+    this.power = 0;
+    const reach = config.streetLampReach;
+    const patches = spots.map(({ x, z }) => {
+      const g = new THREE.PlaneGeometry(reach * 2, reach * 2, 10, 10).rotateX(-Math.PI / 2).translate(x, 0, z);
+      const p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) p.setY(i, track.groundAt(p.getX(i), p.getZ(i)) + 0.03);
+      return g;
+    });
+    this.pool = new THREE.Mesh(mergeGeometries(patches), new THREE.ShaderMaterial({
+      uniforms: { power: { value: 0 } },
+      vertexShader: 'varying vec2 vAt; void main() { vAt = uv * 2.0 - 1.0; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `varying vec2 vAt; uniform float power;
+        void main() {
+          float d = length(vAt);
+          float light = pow(max(0.0, 1.0 - d * d), 2.0) / (1.0 + d * d * 3.0);
+          gl_FragColor = vec4(vec3(1.0, 0.72, 0.42) * light * power, 1.0);
+        }`,
+      transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -30,
+      blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.OneFactor,
+    }));
+    this.pool.frustumCulled = false;
+    scene.add(this.pool);
+  }
+
+  // amount: 0 (off) to 1 (night)
+  set(amount) {
+    this.power = amount;
+    this.pool.visible = amount > 0.01;
+    this.pool.material.uniforms.power.value = amount * this.config.streetLampPool;
+    const g = amount * this.config.streetLampGlow;
+    this.glow.color.setRGB(0.3 + g, 0.3 + g * 0.72, 0.3 + g * 0.42);
+  }
+
+  // Add the light falling on something at a place to a colour.
+  addLight(x, z, color) {
+    if (this.power < 0.01) return;
+    const reach = this.config.streetLampReach;
+    let light = 0;
+    for (const s of this.spots) {
+      const d = Math.hypot(s.x - x, s.z - z) / reach;
+      if (d < 1) light += (1 - d * d) ** 2;
+    }
+    light *= this.power * 0.9;
+    color.r += light;
+    color.g += light * 0.72;
+    color.b += light * 0.42;
+  }
 }

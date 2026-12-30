@@ -25,13 +25,16 @@ export function groundGeometry(track) {
   const zs = lines(terrain.z0, terrain.rows);
 
   const positions = [];
+  const edges = []; // metres from the road edge, for dirt along the road
   const indices = [];
   const columns = xs.all.length;
   zs.all.forEach((z, j) => {
     xs.all.forEach((x, i) => {
       const inside = i >= xs.skip && i < xs.skip + xs.count && j >= zs.skip && j < zs.skip + zs.count;
       let y = inside ? terrain.heightAt(x, z) : terrain.shapeAt(x, z);
-      if (inside && track.nearest(x, z).distance < hidden) y -= DIP;
+      const { distance } = track.nearest(x, z);
+      if (inside && distance < hidden) y -= DIP;
+      edges.push(distance - halfWidth);
       positions.push(x, y, z);
     });
   });
@@ -44,6 +47,7 @@ export function groundGeometry(track) {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(positions.flatMap((v, i) => (i % 3 === 0 ? [v, positions[i + 2]] : [])), 2));
+  geometry.setAttribute('edge', new THREE.Float32BufferAttribute(edges, 1));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   return geometry;

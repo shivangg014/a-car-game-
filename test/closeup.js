@@ -69,3 +69,24 @@ export function look(player, s, position, target = [0, 1, 20], fov = 55) {
     chase.camera.updateProjectionMatrix();
   };
 }
+
+// Live frame rate over some seconds with both cars driving themselves. Reload the page first
+// and don't call takeOver(): this measures the real loop.
+export async function liveFps(seconds = 5) {
+  drive();
+  const times = [];
+  await new Promise((done) => {
+    let last = null;
+    const start = performance.now();
+    const tick = (t) => {
+      if (last !== null) times.push(t - last);
+      last = t;
+      if (performance.now() - start < seconds * 1000) requestAnimationFrame(tick);
+      else done();
+    };
+    requestAnimationFrame(tick);
+  });
+  times.sort((a, b) => a - b);
+  const at = (q) => +times[Math.floor(times.length * q)].toFixed(1);
+  return { fps: +(1000 / (times.reduce((a, b) => a + b) / times.length)).toFixed(1), median: at(0.5), p99: at(0.99), worst: at(0.9999) };
+}

@@ -7,7 +7,8 @@ export const CONFIG = {
   },
 
   race: {
-    laps: 3, // laps to finish
+    laps: 3, // laps to finish, unless changed on the start screen
+    timeOfDay: 'day', // day, sunset or night, unless changed on the start screen
     countdownSeconds: 3, // length of 3-2-1 before GO
     resultsDelay: 1.5, // seconds before a button press can leave the results screen
     goMessageSeconds: 1, // how long "GO!" stays on screen
@@ -99,6 +100,8 @@ export const CONFIG = {
     width: 16, // road width: room for two cars and a truck side by side
     sampleSpacing: 2, // distance between points the curve is cut into
     mapMargin: 60, // distance from the road to the fence at the map edge
+    kerbBendRadius: 130, // bends tighter than this get red and white kerbs
+    kerbWidth: 0.95,
     edgeLineWidth: 0.22, // white lines at the road edges
     centreDash: 4, // length of centre dashes and of the gaps between them
     shoulder: 4, // strip beside the road that stays level with it
@@ -243,18 +246,48 @@ export const CONFIG = {
   },
 
   environment: {
-    skyTop: '#1f5fbe',
-    skyHorizon: '#bcd6ec',
-    cloudAmount: 0.4, // 0 = clear sky, 1 = overcast
-    fogNear: 250, // where distance haze begins
-    fogFar: 1000, // where haze is complete
-    sunPosition: [140, 105, 90], // direction of sunlight
-    sunColor: 0xffe2b8,
-    sunIntensity: 4.2,
-    ambientIntensity: 0.9,
-    reflectionLight: 1.25, // light from the sky reflected by the cars
     shadowReach: 75, // shadows are drawn this far around each player's view
-    shadowSoftness: 2.5, // blur of shadow edges
+    streetLampGlow: 5.5, // brightness of the lamps themselves at night
+    streetLampPool: 20, // how much they brighten the road below
+    streetLampReach: 11, // metres of road lit by each lamp
+    // The three choices on the start screen
+    times: {
+      day: {
+        skyBrightness: 0.95,
+        skyTintLow: [1, 1, 1], skyTintHigh: [1, 1, 1], // red, green, blue near the horizon and overhead
+        sunGlare: 40, // caps the brightness of the sun in the sky
+        sunAngles: [34.3, 47.9], // degrees round the horizon and up; matches the sun in the photo
+        sunColor: 0xfff0dc, sunIntensity: 4.4, shadowSoftness: 1.6,
+        ambientSky: 0xbfd8ff, ambientGround: 0x6d7a55, ambientIntensity: 0.45,
+        reflectionLight: 1.0, // light from the sky on the ground and in the paint
+        haze: '#a9bccf', hazeBrightness: 0.95, fogNear: 220, fogFar: 1900,
+        groundColor: '#3a3d33', exposure: 0.92,
+        lampsNeeded: 0, // 0-1: how much cars and street lamps light the way
+      },
+      sunset: {
+        skyBrightness: 0.6,
+        skyTintLow: [1.45, 0.72, 0.5], skyTintHigh: [1.3, 0.74, 0.95],
+        sunGlare: 2.8,
+        sunAngles: [51.7, 8.5],
+        sunColor: 0xff9a52, sunIntensity: 4.6, shadowSoftness: 2.6,
+        ambientSky: 0xb79ac8, ambientGround: 0x5e4a3c, ambientIntensity: 0.5,
+        reflectionLight: 0.55,
+        haze: '#e08a66', hazeBrightness: 0.85, fogNear: 120, fogFar: 1500,
+        groundColor: '#33261f', exposure: 0.95,
+        lampsNeeded: 0.45,
+      },
+      night: {
+        skyBrightness: 1.15,
+        skyTintLow: [1, 1, 1], skyTintHigh: [1, 1, 1], sunGlare: 5,
+        sunAngles: [215, 34], // the moon
+        sunColor: 0x9dbcff, sunIntensity: 0.6, shadowSoftness: 2.2,
+        ambientSky: 0x3a5590, ambientGround: 0x10131c, ambientIntensity: 0.55,
+        reflectionLight: 2.4,
+        haze: '#1b2740', hazeBrightness: 0.55, fogNear: 60, fogFar: 900,
+        groundColor: '#05070c', exposure: 1.4,
+        lampsNeeded: 1,
+      },
+    },
   },
 
   // Graphics quality, chosen on the start screen.
@@ -267,6 +300,7 @@ export const CONFIG = {
       particles: 0.4, // share of sparks and debris
       treeNear: 32, // detailed trees up to this distance (metres)
       treeMiddle: 90, // simpler trees up to this distance, then flat pictures
+      grassTufts: 7000, // 3D grass around each player
     },
     high: {
       maxPixelRatio: 1.5,
@@ -275,12 +309,12 @@ export const CONFIG = {
       bloom: true,
       particles: 1,
       treeNear: 60,
+      grassTufts: 52000,
       treeMiddle: 190,
     },
   },
 
   effects: {
-    exposure: 1.0, // overall brightness
     bloomThreshold: 2.2, // only things brighter than this glow (sunlit white is about 1.2)
     brightnessLimit: 5, // caps sun glints so they sparkle rather than flare
     bloomStrength: 0.22,

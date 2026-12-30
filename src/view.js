@@ -6,10 +6,12 @@ import { CarModel } from './car/carModel.js';
 import { ChaseCamera } from './chaseCamera.js';
 import { createEnvironment } from './environment.js';
 import { IndoorShading } from './indoorShading.js';
+import { Grass } from './grass.js';
 import { Particles } from './particles.js';
 import { createRoadside } from './roadside.js';
 import { RenderPipeline } from './renderPipeline.js';
 import { SpeedLines } from './speedLines.js';
+import { TimeOfDay } from './timeOfDay.js';
 import { Forest } from './trees.js';
 import { createTrackMesh } from './trackMesh.js';
 import { createTunnelMeshes } from './tunnelMesh.js';
@@ -21,8 +23,8 @@ const lightState = ({ forwardSpeed, steerAngle, braking, reversing, nitro }) => 
 });
 
 export class View {
-  // images: from loadImages(). carGlb: optional scene from loadCarGlb()
-  constructor(canvas, simulation, config, quality, images, carGlb = null) {
+  // images: from loadImages(). skies: { day, sunset } from loadSky(). carGlb: optional scene from loadCarGlb()
+  constructor(canvas, simulation, config, quality, { images, skies, carGlb = null }) {
     this.simulation = simulation;
     this.config = config;
     this.renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance' });
@@ -32,13 +34,17 @@ export class View {
 
     this.groundAt = (x, z) => simulation.track.groundAt(x, z);
     this.scene = new THREE.Scene();
-    this.sun = createEnvironment(this.scene, this.renderer, simulation.track, config.environment).sun;
     this.indoors = new IndoorShading(simulation.tunnels);
-    const materials = createWorldMaterials(images, this.indoors);
-    this.scene.add(createTrackMesh(simulation.track, materials));
+    const materials = createWorldMaterials(images, this.indoors, simulation.track);
+    this.time = new TimeOfDay(this.scene, this.renderer, config.environment, skies);
+    createEnvironment(this.scene, simulation.track, materials);
+    this.scene.add(createTrackMesh(simulation.track, simulation.tunnels, materials));
     this.tunnelMeshes = createTunnelMeshes(this.scene, simulation.tunnels, this.indoors, materials);
 
-    this.roadside = createRoadside(this.scene, simulation.track, simulation.scenery);
+    this.roadside = createRoadside(this.scene, simulation.track, simulation.scenery, config.environment);
+    this.grass = new Grass(this.scene, simulation.track, (x, z) => (
+      simulation.tunnels.onBank(x, z, 1) ? -5 : simulation.track.nearest(x, z).distance - simulation.track.halfWidth
+    ));
     this.forest = new Forest(this.scene, this.renderer, simulation.scenery, images, simulation.cars.length);
 
     this.models = simulation.cars.map((_, i) => new CarModel(i, {
@@ -61,6 +67,7 @@ export class View {
       return lines;
     });
 
+    this.time.set(config.race.timeOfDay);
     window.addEventListener('resize', () => this.resize());
     this.setQuality(quality);
   }
@@ -74,14 +81,22 @@ export class View {
     return indoor;
   }
 
+  // name: 'day', 'sunset' or 'night'
+  setTimeOfDay(name) {
+    if (this.time.name === name) return;
+    this.time.set(name);
+    this.roadside.set(this.time.look.lampsNeeded);
+  }
+
   setQuality(name) {
     this.quality = this.config.quality[name];
-    const { shadow } = this.sun;
+    const { shadow } = this.time.sun;
     shadow.mapSize.setScalar(this.quality.shadowMapSize);
     shadow.map?.dispose();
     shadow.map = null;
     this.particles.amount = this.quality.particles;
     this.forest.setQuality(this.quality);
+    this.grass.setQuality(this.quality);
     this.resize();
     this.#prepareEffects();
   }
@@ -156,8 +171,11 @@ export class View {
       model.group.rotation.set(
         -Math.atan(pose.slope), pose.heading, Math.atan(track.slopeAt(pose.x, pose.z, pose.heading + Math.PI / 2)), 'YXZ',
       );
-      this.indoors.updateObject(this.carIndoors[i], pose.x, pose.z);
-      model.update({ ...lightState(car), darkness: this.carIndoors[i].darkness }, dt);
+      const indoor = this.carIndoors[i];
+      this.indoors.updateObject(indoor, pose.x, pose.z);
+      this.roadside.addLight(pose.x, pose.z, indoor.lampLight.value);
+      const darkness = Math.max(indoor.darkness, this.time.look.lampsNeeded);
+      model.update({ ...lightState(car), darkness }, dt);
       model.group.updateMatrixWorld();
       model.lights.drape(this.groundAt);
       const { nitro } = this.config;
@@ -170,32 +188,12 @@ export class View {
     this.indoors.update(dt);
     this.tunnelMeshes.update();
     this.forest.update(dt);
+    this.grass.update(dt);
     this.poses.forEach((pose, i) => this.forest.updateView(i, pose));
     this.pipeline.render((i) => {
-      this.#aimShadows(this.poses[i]);
-      this.#setHaze(this.carIndoors[i].darkness);
+      this.time.aimShadows(this.poses[i]);
+      this.time.setHaze(this.carIndoors[i].darkness, this.config.tunnels); // only for the player inside
       this.renderer.render(this.scene, this.cameras[i].camera);
     });
-  }
-
-  // Fog is set for each view, so only the player inside a tunnel sees its haze.
-  #setHaze(darkness) {
-    const { fogNear, fogFar, skyHorizon } = this.config.environment;
-    const { hazeNear, hazeFar, hazeColor } = this.config.tunnels;
-    const { fog } = this.scene;
-    const mix = (a, b) => a + (b - a) * darkness;
-    fog.color.set(skyHorizon).lerp(new THREE.Color(hazeColor), darkness);
-    fog.near = mix(fogNear, hazeNear);
-    fog.far = mix(fogFar, hazeFar);
-  }
-
-  // Shadows only cover the area around one player at a time, which keeps them sharp.
-  #aimShadows({ x, y, z, heading }) {
-    const { shadowReach, sunPosition } = this.config.environment;
-    const ahead = shadowReach * 0.6;
-    // Move in whole steps so shadow edges don't shimmer as the car drives.
-    const snap = (v) => Math.round(v / 2) * 2;
-    this.sun.target.position.set(snap(x + Math.sin(heading) * ahead), snap(y), snap(z + Math.cos(heading) * ahead));
-    this.sun.position.set(...sunPosition).normalize().multiplyScalar(220).add(this.sun.target.position);
   }
 }

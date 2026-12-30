@@ -9,7 +9,6 @@ export class RenderPipeline {
     this.renderer = renderer;
     this.config = config;
     renderer.toneMapping = THREE.ACESFilmicToneMapping; // applied by the output pass
-    renderer.toneMappingExposure = config.exposure;
     this.output = new OutputPass();
     this.output.renderToScreen = true;
     this.copy = new FullScreenQuad(new THREE.ShaderMaterial({

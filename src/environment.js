@@ -1,41 +1,12 @@
-// Scenery and light: sky, sun, grass and the fence round the map.
+// The ground around the track and the fence round the map.
 import * as THREE from 'three';
-import { createSky } from './sky.js';
 import { groundGeometry } from './groundMesh.js';
-import { speckledTexture } from './textures.js';
 
-// Returns { sun } so the view can keep its shadows centred on each player.
-export function createEnvironment(scene, renderer, track, config) {
-  createSky(scene, renderer, config);
-  scene.fog = new THREE.Fog(config.skyHorizon, config.fogNear, config.fogFar);
-
-  const sun = addSun(scene, config);
-  addGrass(scene, track);
+export function createEnvironment(scene, track, materials) {
+  const ground = new THREE.Mesh(groundGeometry(track), materials.ground);
+  ground.receiveShadow = true;
+  scene.add(ground);
   addFence(scene, track);
-  return { sun };
-}
-
-function addSun(scene, config) {
-  scene.add(new THREE.HemisphereLight(0xcfe8ff, 0x5f7a45, config.ambientIntensity));
-  const sun = new THREE.DirectionalLight(config.sunColor, config.sunIntensity);
-  sun.castShadow = true;
-  const reach = config.shadowReach;
-  Object.assign(sun.shadow.camera, {
-    left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 500,
-  });
-  sun.shadow.radius = config.shadowSoftness;
-  sun.shadow.normalBias = 0.035;
-  sun.shadow.bias = -0.0002;
-  scene.add(sun, sun.target);
-  return sun;
-}
-
-function addGrass(scene, track) {
-  const texture = speckledTexture('#5d9b45', ['#548f3e', '#66a64d', '#5a9742', '#6bab50'], { speckSize: 4 });
-  texture.repeat.setScalar(1 / 14);
-  const grass = new THREE.Mesh(groundGeometry(track), new THREE.MeshLambertMaterial({ map: texture }));
-  grass.receiveShadow = true;
-  scene.add(grass);
 }
 
 // Wooden fence round the map edge, in short lengths that follow the ground.
