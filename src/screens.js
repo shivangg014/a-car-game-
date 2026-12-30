@@ -88,20 +88,47 @@ export class StartScreen {
   }
 }
 
+// The first screen. Browsers allow sound only after a click or key press on the page.
+export class Gate {
+  // tryStart(): called on every press; resolves to true if sound may now be played
+  constructor(tryStart, onOpen) {
+    this.root = $('gate');
+    this.open = false;
+    let tries = 0;
+    this.press = async (fromPad = false) => {
+      if (this.open || this.busy) return;
+      this.busy = true;
+      const audible = await tryStart();
+      this.busy = false;
+      tries += fromPad ? 1 : 0;
+      if (!audible && fromPad && tries < 2) {
+        $('gate-text').textContent = 'Click or press a keyboard key to turn on the sound, or press again to play without';
+        return;
+      }
+      this.open = true;
+      this.root.hidden = true;
+      onOpen();
+    };
+    window.addEventListener('pointerdown', () => this.press());
+    window.addEventListener('keydown', () => this.press());
+    $('gate-text').textContent = 'Click or press any key to start';
+  }
+}
+
 // A row of buttons of which one is chosen. The buttons are in index.html.
 export class Picker {
-  constructor(id, current, onChange) {
-    this.buttons = [...$(id).querySelectorAll('button')];
+  constructor(root, current, onChange) {
+    this.buttons = [...root.querySelectorAll('button')];
     for (const button of this.buttons) {
       button.addEventListener('click', () => {
-        this.#select(button.value);
+        this.select(button.value);
         onChange(button.value);
       });
     }
-    this.#select(String(current));
+    this.select(String(current));
   }
 
-  #select(value) {
+  select(value) {
     for (const b of this.buttons) b.setAttribute('aria-pressed', String(b.value === value));
   }
 }

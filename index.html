@@ -45,9 +45,17 @@
             <button value="low">Low</button>
             <button value="high">High</button>
           </div>
+          <div class="option sound" role="group" aria-label="Sound volume">
+            <span>Sound</span>
+            <button value="0">Mute</button>
+            <button value="0.25">25%</button>
+            <button value="0.5">50%</button>
+            <button value="0.75">75%</button>
+            <button value="1">100%</button>
+          </div>
         </div>
         <button id="start-button" class="primary">Start race</button>
-        <p class="hint">Arrow keys or D-pad to move · Enter or Cross to choose</p>
+        <p class="hint">Arrow keys or D-pad to move · Enter or Cross to choose · M to mute</p>
       </div>
     </div>
 
@@ -55,7 +63,24 @@
       <div class="panel">
         <h1 id="dialog-title"></h1>
         <div id="dialog-body"></div>
+        <div class="options">
+          <div class="option sound" role="group" aria-label="Sound volume">
+            <span>Sound</span>
+            <button value="0">Mute</button>
+            <button value="0.25">25%</button>
+            <button value="0.5">50%</button>
+            <button value="0.75">75%</button>
+            <button value="1">100%</button>
+          </div>
+        </div>
         <div id="dialog-buttons"></div>
+      </div>
+    </div>
+
+    <div id="gate" class="overlay">
+      <div class="gate">
+        <h1>Split-Screen Racer</h1>
+        <p id="gate-text">Loading…</p>
       </div>
     </div>
 

@@ -281,9 +281,8 @@ test('trucks: a reset never puts a car on or right in front of one, and they sto
   sim.cars[1].placeAt(track.pointAt(5, 3));
   sim.cars[0].placeAt(track.pointAt(truck.s + 80, truck.lateral));
   const from = truck.s;
-  let honked = false;
-  run(sim, 40, () => { honked ||= truck.honk; return [IDLE, IDLE]; });
-  assert.ok(honked);
+  run(sim, 40, () => [IDLE, IDLE]);
+  assert.ok(truck.honks > 0);
   assert.equal(sim.takeImpacts().filter((h) => h.kind === 'truck' && h.speed > 3).length, 0);
   assert.ok(track.delta(from, truck.s) > 120, 'it got past');
 });

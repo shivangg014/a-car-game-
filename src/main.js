@@ -1,10 +1,11 @@
 // Main loop and game states: menu -> racing <-> paused -> results.
+import { GameAudio } from './audio/gameAudio.js';
 import { loadCarGlb } from './car/carGltf.js';
 import { CONFIG } from './config.js';
 import { Hud } from './hud.js';
 import { loadImages, loadSky } from './images.js';
 import { Input } from './input.js';
-import { Dialog, MenuFocus, Picker, StartScreen, resultsTable } from './screens.js';
+import { Dialog, Gate, MenuFocus, Picker, StartScreen, resultsTable } from './screens.js';
 import { Simulation } from './simulation.js';
 import { View } from './view.js';
 
@@ -15,6 +16,7 @@ const RESET_KEYS = { pad1: 'Triangle', pad2: 'Triangle', wasd: 'R', arrows: 'Bac
 const SETTINGS = {
   quality: { options: ['high', 'low'], start: 'high' },
   time: { options: Object.keys(CONFIG.environment.times), start: CONFIG.race.timeOfDay },
+  volume: { options: CONFIG.sound.choices.map(String), start: String(CONFIG.sound.startVolume) },
   laps: { options: CONFIG.race.lapChoices.map(String), start: String(CONFIG.race.laps) },
 };
 const loadSetting = (name) => {
@@ -37,7 +39,7 @@ class Game {
     this.focus = new MenuFocus();
     const picker = (name, apply) => {
       this[name] = loadSetting(name);
-      new Picker(name, this[name], (value) => {
+      new Picker(document.getElementById(name), this[name], (value) => {
         this[name] = value;
         localStorage.setItem(`racer-${name}`, value);
         apply?.(value);
@@ -46,20 +48,41 @@ class Game {
     picker('quality', (value) => this.view.setQuality(value));
     picker('time', (value) => this.view.setTimeOfDay(value));
     picker('laps');
+    this.audio = new GameAudio(this.simulation, CONFIG.sound);
+    // The sound setting is on two screens, which are kept the same.
+    this.soundPickers = [...document.querySelectorAll('.sound')].map((root) => new Picker(root, 0, (value) => this.setVolume(value)));
+    this.setVolume(loadSetting('volume'));
     this.view.setTimeOfDay(this.time);
     this.devices = this.startScreen.devices;
     this.accumulator = 0;
     this.lastFrame = null;
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && this.state === 'racing') this.pause();
+      if (this.state === 'results') this.audio[document.hidden ? 'stop' : 'start']();
     });
-    this.openMenu();
+    window.addEventListener('keydown', ({ code, repeat }) => {
+      if (code === 'KeyM' && !repeat) this.setVolume(this.volume === '0' ? this.lastVolume ?? String(CONFIG.sound.startVolume) : '0');
+    });
+    this.#resetRace();
+    this.state = 'gate';
+    this.gate = new Gate(() => this.audio.unlock(), () => this.openMenu());
+  }
+
+  setVolume(value) {
+    this.volume = value;
+    if (value !== '0') this.lastVolume = value; // for switching the sound back on with M
+    localStorage.setItem('racer-volume', value);
+    this.audio.setVolume(Number(value));
+    this.soundPickers.forEach((picker) => picker.select(value));
+    this.audio.preview();
   }
 
   // --- States ---
 
   openMenu() {
     this.state = 'menu';
+    this.audio.stop();
+    this.audio.unlock(); // so the volume can be tried out
     this.#resetRace();
     this.dialog.hide();
     this.hud.setVisible(false);
@@ -73,6 +96,7 @@ class Game {
     this.dialog.hide();
     document.activeElement?.blur(); // so game keys don't press a hidden button
     this.hud.setVisible(true);
+    this.audio.start();
     this.state = 'racing';
   }
 
@@ -80,10 +104,12 @@ class Game {
     this.simulation.restart({ laps: Number(this.laps) });
     this.view.repairCars();
     this.hud.reset();
+    this.audio.reset();
   }
 
   pause() {
     this.state = 'paused';
+    this.audio.stop();
     const lost = this.#disconnectedPlayers();
     this.pausedForPlayers = lost;
     const body = lost.length
@@ -104,6 +130,7 @@ class Game {
     if (this.#disconnectedPlayers().length) return; // still waiting for a controller
     this.dialog.hide();
     document.activeElement?.blur();
+    this.audio.start();
     this.state = 'racing';
   }
 
@@ -138,7 +165,7 @@ class Game {
     if (this.state === 'racing' && this.simulation.race.phase === 'finished') this.showResults();
 
     this.view.render(this.accumulator / timestep, running ? dt : 0);
-    if (this.state !== 'menu') this.hud.update(this.devices.map((id) => RESET_KEYS[id]), this.view.viewpoints());
+    if (this.state !== 'menu' && this.state !== 'gate') this.hud.update(this.devices.map((id) => RESET_KEYS[id]), this.view.viewpoints());
   }
 
   #handleMenus() {
@@ -149,9 +176,11 @@ class Game {
     const enter = input.keyPressed('Enter') && !(document.activeElement instanceof HTMLButtonElement);
     const menu = input.readMenu(performance.now());
     if (this.state === 'results' && performance.now() < this.resultsReadyAt) menu.press = false;
-    if (this.state !== 'racing') this.focus.update(menu);
+    if (this.state !== 'racing' && this.state !== 'gate') this.focus.update(menu);
 
-    if (this.state === 'menu') {
+    if (this.state === 'gate') {
+      if (menu.press) this.gate.press(true);
+    } else if (this.state === 'menu') {
       this.startScreen.update();
       if (enter) this.startScreen.start();
     } else if (this.state === 'racing') {
@@ -185,8 +214,14 @@ class Game {
       this.simulation.step(controls, timestep);
       this.accumulator -= timestep;
     }
-    for (const event of this.simulation.race.takeEvents()) this.hud.showEvent(event);
-    for (const { car, severity } of this.view.showImpacts(this.simulation.takeImpacts())) {
+    for (const event of this.simulation.race.takeEvents()) {
+      this.hud.showEvent(event);
+      this.audio.event(event);
+    }
+    const impacts = this.simulation.takeImpacts();
+    impacts.forEach((hit) => this.audio.impact(hit));
+    this.audio.update(controls, dt);
+    for (const { car, severity } of this.view.showImpacts(impacts)) {
       this.input.rumble(this.devices[car], 0.3 + severity * 0.7, 0.4 + severity * 0.6, 120 + severity * 260);
       this.nextRumble = performance.now() + 380; // let the crash be felt over the nitro
     }

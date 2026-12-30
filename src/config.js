@@ -340,6 +340,33 @@ export const CONFIG = {
     },
   },
 
+  sound: {
+    volume: 0.9, // overall, before the players' own volume setting
+    choices: [0, 0.25, 0.5, 0.75, 1], // offered in the menus; 0 = mute
+    startVolume: 0.75,
+    volumes: { // loudness of each kind of sound
+      engine: 0.34, gearShift: 0.16, nitro: 0.5, nitroStart: 0.7, nitroEnd: 0.4,
+      crash: 1.1, screech: 0.3, grass: 0.55, wind: 0.32, truckEngine: 0.75, horn: 0.6,
+      countdown: 0.4, checkpoint: 0.35, lap: 0.4, finish: 0.55, missed: 0.4,
+    },
+    pan: 0.4, // player 1 this far left, player 2 this far right (1 = fully)
+    tunnelEcho: 0.55,
+    truckRange: 16, // metres at which a truck has half its loudness
+    crashFrom: 1.5, // impact speeds (m/s): quietest crash that is heard...
+    crashFull: 28, // ...and the speed that gives full loudness
+    crashPause: 0.22, // seconds in which another touch counts as the same crash
+    screechFrom: 3, // sideways speed at which tyres begin to screech...
+    screechFull: 11, // ...and are loudest
+    engineLayers: [{ name: 'engine_low', rpm: 2200 }, { name: 'engine_mid', rpm: 4400 }, { name: 'engine_high', rpm: 7000 }],
+    gearbox: { // only for the sound; the car has no real gears
+      gears: [0.17, 0.31, 0.47, 0.65, 0.84, 1.3], // share of top speed at which each gear ends
+      downshift: 0.86, // shift down below this share of the lower gear's end
+      idleRpm: 1000,
+      maxRpm: 7800,
+      shiftSeconds: 0.16,
+    },
+  },
+
   effects: {
     bloomThreshold: 2.2, // only things brighter than this glow (sunlit white is about 1.2)
     brightnessLimit: 5, // caps sun glints so they sparkle rather than flare

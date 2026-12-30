@@ -36,7 +36,7 @@ class Truck {
     this.signal = 0; // -1 left, 1 right, 0 off
     this.signalTime = 0;
     this.blockedTime = 0;
-    this.honk = false; // true for one step when the horn starts
+    this.honks = 0; // how often it has sounded its horn
     this.honkWait = 0;
     this.poses = this.#poses();
     this.previous = this.poses;
@@ -119,7 +119,6 @@ export class Trucks {
       if (gap < c.minGap * 2) target = Math.min(target, Math.max(0, other.speed + (gap - c.minGap) * 0.25));
     }
     // Brake for a slow car in the way, and sound the horn.
-    truck.honk = false;
     truck.honkWait -= dt;
     let blocked = false;
     for (const car of cars) {
@@ -134,7 +133,7 @@ export class Trucks {
       const creep = truck.signal && truck.signalTime > c.signalSeconds && ahead > 2 ? 2.5 : 0;
       target = Math.min(target, Math.max(creep, Math.max(0, along) + room));
       if (ahead < 45 && truck.speed > 3 && truck.honkWait <= 0) {
-        truck.honk = true;
+        truck.honks += 1;
         truck.honkWait = c.hornPause;
       }
     }
