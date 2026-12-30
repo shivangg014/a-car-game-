@@ -83,6 +83,7 @@ class Game {
 
   showResults() {
     this.state = 'results';
+    this.resultsReadyAt = performance.now() + CONFIG.race.resultsDelay * 1000;
     const winner = this.simulation.race.winner();
     this.dialog.show({
       title: winner === null ? 'Dead heat!' : `Player ${winner + 1} wins!`,
@@ -129,9 +130,20 @@ class Game {
       // Keep the message right as controllers come and go.
       if (this.#disconnectedPlayers().join() !== this.pausedForPlayers.join()) this.pause();
       else if (pausePressed || enter) this.resume();
-    } else if (options || enter) {
+    } else if ((options || enter) && performance.now() > this.resultsReadyAt) {
+      // The short wait stops a player who is still pressing nitro from skipping the results.
       this.dialog.confirm();
     }
+  }
+
+  #rumble() {
+    const { rumbleStrong, rumbleWeak } = CONFIG.nitro;
+    const now = performance.now();
+    if (now < (this.nextRumble ?? 0)) return; // short overlapping pulses, not one per frame
+    this.nextRumble = now + 100;
+    this.simulation.cars.forEach(({ nitro }, i) => {
+      if (nitro.active) this.input.rumble(this.devices[i], rumbleStrong, rumbleWeak, 160);
+    });
   }
 
   // Run as many fixed physics steps as fit into the time that has passed.
@@ -143,6 +155,7 @@ class Game {
       this.simulation.step(controls, timestep);
       this.accumulator -= timestep;
     }
+    this.#rumble();
   }
 }
 

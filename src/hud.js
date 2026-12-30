@@ -15,6 +15,7 @@ const HALF_TEMPLATE = `
     <div class="timing"><span class="lap"></span><b class="time"></b></div>
   </div>
   <div class="message"></div>
+  <div class="nitro"><span>NITRO</span><div class="bar"><i></i></div></div>
   <div class="speed"><span class="kmh"></span><small>km/h</small></div>`;
 
 export class Hud {
@@ -28,6 +29,7 @@ export class Hud {
       const get = (name) => half.querySelector(`.${name}`);
       return {
         position: get('position'), lap: get('lap'), time: get('time'), message: get('message'), speed: get('kmh'),
+        nitro: get('nitro'), fuel: half.querySelector('.bar i'),
       };
     });
     this.minimap = new Minimap(
@@ -48,6 +50,10 @@ export class Hud {
       el.lap.textContent = `Lap ${race.lap(i)}/${race.config.laps}`;
       el.time.textContent = formatTime(race.currentLapTime(i));
       el.speed.textContent = Math.round(Math.abs(cars[i].forwardSpeed) * 3.6);
+      const { nitro } = cars[i];
+      el.fuel.style.transform = `scaleX(${nitro.fuel})`;
+      el.nitro.classList.toggle('boosting', nitro.active);
+      el.nitro.classList.toggle('empty', nitro.fuel < 0.02);
       el.message.textContent = this.#message(race, i, resetKeys[i]);
     });
     this.countdown.textContent = this.#countdownText(race);

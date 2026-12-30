@@ -22,6 +22,16 @@ body {
 .half[data-player='0'] .speed { left: 24px; }
 .half[data-player='1'] .speed { right: 24px; }
 .half .message { position: absolute; top: 24%; left: 0; right: 0; text-align: center; font-size: 26px; font-weight: 800; padding: 0 24px; }
+.half .nitro { position: absolute; bottom: 92px; width: 210px; font-size: 13px; font-weight: 800; letter-spacing: 2px; }
+.half[data-player='0'] .nitro { left: 24px; }
+.half[data-player='1'] .nitro { right: 24px; text-align: right; }
+.nitro .bar { height: 12px; margin-top: 5px; border-radius: 6px; background: #0b1420b0; border: 1px solid #ffffff55; overflow: hidden; }
+.nitro .bar i { display: block; height: 100%; background: linear-gradient(90deg, #1f7bff, #4fd4ff); transform-origin: left; }
+.half[data-player='1'] .nitro .bar i { transform-origin: right; }
+.nitro.boosting { color: #8fe6ff; text-shadow: 0 0 10px #2aa8ff; }
+.nitro.boosting .bar { border-color: #aeeaff; box-shadow: 0 0 18px 3px #2aa8ff; }
+.nitro.boosting .bar i { background: linear-gradient(90deg, #4fd4ff, #ffffff 60%, #ff9a3c); }
+.nitro.empty .bar { border-color: #ff5a52; }
 #divider { position: absolute; left: calc(50% - 2px); top: 0; bottom: 0; width: 4px; background: #111; }
 #minimap { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); background: #0b1420d9; border-radius: 14px; }
 #countdown { position: absolute; top: 28%; left: 0; right: 0; text-align: center; font-size: 170px; font-weight: 900; line-height: 1; }

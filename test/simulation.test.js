@@ -134,3 +134,41 @@ test('cars bump apart and stay inside the map', () => {
   run(sim, 30, () => [GAS, IDLE]);
   assert.ok(sim.cars[0].z < sim.track.bounds.maxZ);
 });
+
+test('nitro: faster, about 3 seconds, locks when empty, refills, eases back', () => {
+  const c = CONFIG.car;
+  const n = CONFIG.nitro;
+  const car = new CarPhysics();
+  drive(car, GAS, 15);
+  const before = car.forwardSpeed;
+  const BOOST = { ...GAS, nitro: true };
+  let burn = 0;
+  for (; car.nitro.fuel > 0; burn += DT) car.step(BOOST, false, DT);
+  assert.ok(Math.abs(burn - n.duration) < 0.05);
+  assert.ok(car.forwardSpeed > before * 1.1);
+  assert.ok(car.forwardSpeed <= c.topSpeed * (1 + n.topSpeedBoost));
+
+  drive(car, BOOST, n.refillDelay + 2); // still held: must not restart by itself
+  assert.equal(car.nitro.active, false);
+  assert.ok(car.nitro.fuel > 0);
+  let last = car.forwardSpeed;
+  for (let t = 0; t < 6; t += DT) {
+    car.step(GAS, false, DT);
+    assert.ok(last - car.forwardSpeed < 0.2, 'no sudden slowdown');
+    last = car.forwardSpeed;
+  }
+  assert.ok(car.forwardSpeed <= c.topSpeed + 0.1);
+  drive(car, GAS, n.refillTime);
+  assert.equal(car.nitro.fuel, 1);
+});
+
+test('nitro tanks are separate and refill on restart', () => {
+  const sim = new Simulation();
+  skipCountdown(sim);
+  run(sim, 2, () => [{ ...GAS, nitro: true }, GAS]);
+  assert.ok(sim.cars[0].nitro.fuel < 0.5);
+  assert.equal(sim.cars[1].nitro.fuel, 1);
+  assert.ok(sim.cars[0].z !== sim.cars[1].z);
+  sim.restart();
+  assert.equal(sim.cars[0].nitro.fuel, 1);
+});

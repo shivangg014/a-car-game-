@@ -1,10 +1,11 @@
 // Arcade car physics. Knows nothing about rendering, input devices or the car model.
 //
-// controls: { steer: -1..1 (+ = right), throttle: 0..1, brake: 0..1, handbrake: bool }
+// controls: { steer: -1..1 (+ = right), throttle: 0..1, brake: 0..1, handbrake: bool, nitro: bool }
 import { CONFIG } from './config.js';
+import { Nitro } from './nitro.js';
 
 export const NEUTRAL_CONTROLS = Object.freeze({
-  steer: 0, throttle: 0, brake: 0, handbrake: false,
+  steer: 0, throttle: 0, brake: 0, handbrake: false, nitro: false,
 });
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -14,8 +15,9 @@ const approach = (v, target, step) => (v < target ? Math.min(target, v + step) :
 const damp = (rate, dt) => 1 - Math.exp(-rate * dt);
 
 export class CarPhysics {
-  constructor(config = CONFIG.car) {
+  constructor(config = CONFIG.car, nitroConfig = CONFIG.nitro) {
     this.config = config;
+    this.nitro = new Nitro(nitroConfig);
     this.placeAt({ x: 0, z: 0, heading: 0 });
   }
 
@@ -31,6 +33,7 @@ export class CarPhysics {
     this.forwardSpeed = 0;
     this.braking = false; // for the brake and reverse lights
     this.reversing = false;
+    this.nitro.stop();
     this.teleported = true; // tells the renderer not to blend from the old position
     this.savePrevious();
   }
@@ -47,6 +50,7 @@ export class CarPhysics {
     let forward = this.vx * sin + this.vz * cos;
     let sideways = -this.vx * cos + this.vz * sin;
 
+    this.nitro.step(controls.nitro && !(controls.brake > 0) && forward > -0.5, dt);
     forward = this.#applyPedals(forward, controls, onGrass, dt);
 
     // Sliding: sideways speed fades at a rate set by grip.
@@ -76,13 +80,17 @@ export class CarPhysics {
     this.z += this.vz * dt;
   }
 
-  #applyPedals(speed, { throttle, brake, handbrake }, onGrass, dt) {
+  #applyPedals(speed, controls, onGrass, dt) {
     const c = this.config;
-    const topSpeed = onGrass ? c.grassTopSpeed : c.topSpeed;
+    const { brake, handbrake } = controls;
+    const { level, active, config: boost } = this.nitro;
+    const throttle = active ? 1 : controls.throttle; // nitro pushes even without the throttle
+    const topSpeed = onGrass ? c.grassTopSpeed : c.topSpeed * (1 + boost.topSpeedBoost * level);
+    const acceleration = c.acceleration * (1 + boost.accelerationBoost * level);
 
     if (throttle > 0) {
       if (speed < 0) speed = approach(speed, 0, c.brakeDeceleration * throttle * dt);
-      else speed += c.acceleration * throttle * Math.max(0, 1 - (speed / topSpeed) ** 2) * dt;
+      else speed += acceleration * throttle * Math.max(0, 1 - (speed / topSpeed) ** 2) * dt;
     }
     if (brake > 0) {
       if (speed > 0) speed = approach(speed, 0, c.brakeDeceleration * brake * dt);
@@ -91,6 +99,7 @@ export class CarPhysics {
     const coasting = 1 - Math.max(throttle, brake);
     speed = approach(speed, 0, c.drag * coasting * dt);
     if (handbrake) speed = approach(speed, 0, c.handbrakeDeceleration * dt);
+    if (!onGrass && speed > topSpeed) speed = approach(speed, topSpeed, boost.slowdown * dt);
     if (onGrass && Math.abs(speed) > topSpeed) {
       speed = approach(speed, Math.sign(speed) * topSpeed, c.grassDeceleration * dt);
     }

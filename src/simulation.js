@@ -16,7 +16,10 @@ export class Simulation {
 
   restart() {
     this.race.reset();
-    this.cars.forEach((car, i) => car.placeAt(this.race.gridPosition(i)));
+    this.cars.forEach((car, i) => {
+      car.placeAt(this.race.gridPosition(i));
+      car.nitro.refill();
+    });
   }
 
   resetCar(i) {

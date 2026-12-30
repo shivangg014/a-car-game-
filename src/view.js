@@ -5,6 +5,7 @@ import { CarModel } from './car/carModel.js';
 import { ChaseCamera } from './chaseCamera.js';
 import { createEnvironment } from './environment.js';
 import { RenderPipeline } from './renderPipeline.js';
+import { SpeedLines } from './speedLines.js';
 import { createTrackMesh } from './trackMesh.js';
 
 export class View {
@@ -27,6 +28,14 @@ export class View {
     }));
     this.models.forEach((m) => this.scene.add(m.group));
     this.cameras = simulation.cars.map(() => new ChaseCamera(config.camera, config.car.topSpeed));
+
+    // Each player's speed lines are on a layer only that player's camera can see.
+    this.speedLines = this.cameras.map(({ camera }, i) => {
+      camera.layers.enable(i + 1);
+      const lines = new SpeedLines(i + 1);
+      this.scene.add(lines.mesh);
+      return lines;
+    });
 
     window.addEventListener('resize', () => this.resize());
     this.setQuality(quality);
@@ -68,7 +77,10 @@ export class View {
       model.group.position.set(pose.x, 0, pose.z);
       model.group.rotation.y = pose.heading;
       model.update(car, dt);
-      this.cameras[i].update(pose, car.forwardSpeed, aspect, dt);
+      const { nitro } = this.config;
+      const boost = car.nitro.level;
+      this.cameras[i].update(pose, car, aspect, dt, { fov: nitro.cameraFov * boost, shake: nitro.cameraShake * boost });
+      this.speedLines[i].update(nitro.speedLines * boost, aspect, dt);
       return pose;
     });
     this.pipeline.render((i) => {

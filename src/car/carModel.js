@@ -4,6 +4,7 @@ import { CONFIG } from '../config.js';
 import { STEERING_WHEEL, buildBody, steeringWheelGeometry } from './carBody.js';
 import { CarLights, buildLights, createLightMaterials } from './carLights.js';
 import { createCarMaterials } from './carMaterials.js';
+import { ExhaustFlames, buildNitroBottle, createNitroMaterials } from './carNitro.js';
 import { buildSpoiler } from './carSpoiler.js';
 import { buildWheel } from './carWheels.js';
 import { contactShadowTexture } from '../textures.js';
@@ -15,6 +16,7 @@ function getBlueprint(config) {
     const { parts, surface } = buildBody(config);
     buildLights(parts, surface);
     buildSpoiler(parts, surface);
+    buildNitroBottle(parts, surface);
     blueprint = { parts: parts.finish(), wheel: buildWheel(config), steeringWheel: steeringWheelGeometry() };
   }
   return blueprint;
@@ -26,13 +28,14 @@ export class CarModel {
     this.config = config;
     this.player = player;
     this.group = new THREE.Group();
-    this.materials = { ...createCarMaterials(player, config), ...createLightMaterials() };
+    this.materials = { ...createCarMaterials(player, config), ...createLightMaterials(), ...createNitroMaterials() };
     this.wheels = []; // { pivot (steers), spinner (rolls), front }
     this.panels = {}; // body, frontBumper, ... each a Group whose meshes can be dented
 
     if (glb) this.#useGlb(glb);
     else this.#buildFromCode();
     this.lights = new CarLights(this.group, this.materials, config.lights);
+    this.flames = new ExhaustFlames(this.group, CONFIG.nitro);
     this.group.add(this.#contactShadow());
   }
 
@@ -44,6 +47,7 @@ export class CarModel {
     }
     if (this.steeringWheel) this.steeringWheel.rotation.z = state.steerAngle * 3;
     this.lights.update(state, dt);
+    this.flames.update(state.nitro.level, dt);
   }
 
   #buildFromCode() {

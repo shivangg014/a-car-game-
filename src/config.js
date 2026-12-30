@@ -9,6 +9,7 @@ export const CONFIG = {
   race: {
     laps: 3, // laps to finish
     countdownSeconds: 3, // length of 3-2-1 before GO
+    resultsDelay: 1.5, // seconds before a button press can leave the results screen
     goMessageSeconds: 1, // how long "GO!" stays on screen
     checkpoints: 16, // gates spread evenly round the lap; all must be passed in order
     checkpointMargin: 8, // how far off the road edge still counts as passing a gate
@@ -52,6 +53,24 @@ export const CONFIG = {
     wallRestitution: 0.3, // map edge bounciness (0-1)
   },
 
+  nitro: {
+    duration: 3, // seconds a full tank lasts
+    refillTime: 14, // seconds from empty to full
+    refillDelay: 1, // seconds after use before refilling starts
+    accelerationBoost: 1.3, // extra acceleration (1.3 = +130%)
+    topSpeedBoost: 0.25, // extra top speed (0.25 = +25%)
+    rampUp: 6, // how quickly the push builds (higher = more sudden)
+    rampDown: 1.6, // how quickly it fades afterwards
+    slowdown: 7, // braking back to normal top speed once it fades
+    // Effects
+    flameLength: 1.15, // metres
+    cameraFov: 9, // degrees added to the view
+    cameraShake: 0.035, // metres of camera movement
+    speedLines: 0.3, // brightness of the streaks
+    rumbleStrong: 0.25, // controller vibration, 0-1 (heavy motor)
+    rumbleWeak: 0.6, // (light motor)
+  },
+
   track: {
     width: 14, // road width
     sampleSpacing: 2, // distance between points the curve is cut into
@@ -79,6 +98,8 @@ export const CONFIG = {
     lookHeight: 1.1, // height of the aim point
     turnFollow: 5, // how fast the camera swings behind the car (higher = stiffer)
     zoomFollow: 3, // how fast distance and fov react to speed
+    maxShake: 0.22, // strongest camera shake after a crash, in metres
+    shakeFade: 6, // how fast that shake dies away
     near: 0.3, // nearest visible distance
     far: 1200, // furthest visible distance
   },

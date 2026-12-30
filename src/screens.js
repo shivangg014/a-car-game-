@@ -3,9 +3,9 @@ import { DEVICES } from './input.js';
 import { formatTime } from './hud.js';
 
 const CONTROLS_TEXT = {
-  pad: 'Left stick steer · R2 accelerate · L2 brake/reverse · Square handbrake · Triangle reset · Options pause',
-  wasd: 'W/S accelerate and brake · A/D steer · Space handbrake · R reset · Esc pause',
-  arrows: 'Up/Down accelerate and brake · Left/Right steer · Right Shift handbrake · Backspace reset · Esc pause',
+  pad: 'Left stick steer · R2 accelerate · L2 brake/reverse · Square handbrake · Circle nitro · Triangle reset · Options pause',
+  wasd: 'W/S accelerate and brake · A/D steer · Space handbrake · E nitro · R reset · Esc pause',
+  arrows: 'Up/Down accelerate and brake · Left/Right steer · Right Shift handbrake · Enter nitro · Backspace reset · Esc pause',
 };
 const $ = (id) => document.getElementById(id);
 
