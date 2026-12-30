@@ -1,0 +1,147 @@
+// Main loop and game states: menu -> racing <-> paused -> results.
+import { CONFIG } from './config.js';
+import { Hud } from './hud.js';
+import { Input } from './input.js';
+import { Dialog, StartScreen, resultsTable } from './screens.js';
+import { Simulation } from './simulation.js';
+import { View } from './view.js';
+
+const { timestep, maxFrameTime } = CONFIG.simulation;
+const RESET_KEYS = { pad1: 'Triangle', pad2: 'Triangle', wasd: 'R', arrows: 'Backspace' };
+
+class Game {
+  constructor() {
+    this.input = new Input();
+    this.simulation = new Simulation();
+    this.view = new View(document.getElementById('view'), this.simulation, CONFIG);
+    this.hud = new Hud(this.simulation, CONFIG);
+    this.dialog = new Dialog();
+    this.startScreen = new StartScreen(this.input, (devices) => {
+      this.devices = [...devices];
+      this.startRace();
+    });
+    this.devices = this.startScreen.devices;
+    this.accumulator = 0;
+    this.lastFrame = null;
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && this.state === 'racing') this.pause();
+    });
+    this.openMenu();
+  }
+
+  // --- States ---
+
+  openMenu() {
+    this.state = 'menu';
+    this.simulation.restart();
+    this.dialog.hide();
+    this.hud.setVisible(false);
+    this.startScreen.show();
+  }
+
+  startRace() {
+    this.simulation.restart();
+    this.accumulator = 0;
+    this.startScreen.hide();
+    this.dialog.hide();
+    this.hud.setVisible(true);
+    this.state = 'racing';
+  }
+
+  pause() {
+    this.state = 'paused';
+    const lost = this.#disconnectedPlayers();
+    this.pausedForPlayers = lost;
+    const body = lost.length
+      ? `${lost.map((i) => `Player ${i + 1}`).join(' and ')}: controller disconnected. Reconnect it and press any button.`
+      : '';
+    this.dialog.show({
+      title: 'Paused',
+      body,
+      buttons: [
+        { label: 'Resume', primary: true, onClick: () => this.resume() },
+        { label: 'Restart race', onClick: () => this.startRace() },
+        { label: 'Change controls', onClick: () => this.openMenu() },
+      ],
+    });
+  }
+
+  resume() {
+    if (this.#disconnectedPlayers().length) return; // still waiting for a controller
+    this.dialog.hide();
+    this.state = 'racing';
+  }
+
+  showResults() {
+    this.state = 'results';
+    const winner = this.simulation.race.winner();
+    this.dialog.show({
+      title: winner === null ? 'Dead heat!' : `Player ${winner + 1} wins!`,
+      body: resultsTable(this.simulation.race),
+      buttons: [
+        { label: 'Race again', primary: true, onClick: () => this.startRace() },
+        { label: 'Change controls', onClick: () => this.openMenu() },
+      ],
+    });
+  }
+
+  #disconnectedPlayers() {
+    return this.devices.flatMap((id, i) => (this.input.isConnected(id) ? [] : [i]));
+  }
+
+  // --- Frame ---
+
+  frame(now) {
+    const dt = Math.min((now - (this.lastFrame ?? now)) / 1000, maxFrameTime);
+    this.lastFrame = now;
+    this.input.poll();
+    this.#handleMenus();
+
+    const running = this.state === 'racing' || this.state === 'results';
+    if (running) this.#simulate(dt);
+    if (this.state === 'racing' && this.simulation.race.phase === 'finished') this.showResults();
+
+    this.view.render(this.accumulator / timestep, running ? dt : 0);
+    if (this.state !== 'menu') this.hud.update(this.devices.map((id) => RESET_KEYS[id]));
+  }
+
+  #handleMenus() {
+    const { input } = this;
+    const options = input.optionsPressed(this.devices);
+    const pausePressed = input.keyPressed('Escape') || options;
+    const enter = input.keyPressed('Enter');
+
+    if (this.state === 'menu') {
+      this.startScreen.update();
+      if (enter) this.startScreen.start();
+    } else if (this.state === 'racing') {
+      if (pausePressed || this.#disconnectedPlayers().length) this.pause();
+    } else if (this.state === 'paused') {
+      // Keep the message right as controllers come and go.
+      if (this.#disconnectedPlayers().join() !== this.pausedForPlayers.join()) this.pause();
+      else if (pausePressed || enter) this.resume();
+    } else if (options || enter) {
+      this.dialog.confirm();
+    }
+  }
+
+  // Run as many fixed physics steps as fit into the time that has passed.
+  #simulate(dt) {
+    const controls = this.devices.map((id) => this.input.read(id));
+    controls.forEach((c, i) => { if (c.resetPressed) this.simulation.resetCar(i); });
+    this.accumulator += dt;
+    while (this.accumulator >= timestep) {
+      this.simulation.step(controls, timestep);
+      this.accumulator -= timestep;
+    }
+  }
+}
+
+const game = new Game();
+if (import.meta.env.DEV) window.game = game; // for poking at from the console
+
+function loop(now) {
+  requestAnimationFrame(loop);
+  game.frame(now);
+}
+requestAnimationFrame(loop);

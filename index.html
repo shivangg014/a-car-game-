@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Split-Screen Racer</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+
+    <div id="hud" hidden>
+      <div class="half" data-player="0"></div>
+      <div class="half" data-player="1"></div>
+      <div id="divider"></div>
+      <canvas id="minimap"></canvas>
+      <div id="countdown"></div>
+    </div>
+
+    <div id="start-screen" class="overlay" hidden>
+      <div class="panel wide">
+        <h1>Split-Screen Racer</h1>
+        <p id="controller-status"></p>
+        <div class="pickers">
+          <section class="p1"><h2>Player 1</h2><div class="devices"></div><p class="keys"></p></section>
+          <section class="p2"><h2>Player 2</h2><div class="devices"></div><p class="keys"></p></section>
+        </div>
+        <p class="hint">Picking the other player's device swaps the two.</p>
+        <button id="start-button" class="primary">Start race</button>
+        <p class="hint">or press Enter</p>
+      </div>
+    </div>
+
+    <div id="dialog" class="overlay" hidden>
+      <div class="panel">
+        <h1 id="dialog-title"></h1>
+        <div id="dialog-body"></div>
+        <div id="dialog-buttons"></div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
