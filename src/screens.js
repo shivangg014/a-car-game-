@@ -195,7 +195,8 @@ export class Dialog {
   hide() { this.root.hidden = true; }
 }
 
-export function resultsTable(race) {
+// names: function giving a car's name
+export function resultsTable(race, names) {
   const table = document.createElement('table');
   const row = (tag, values) => {
     const tr = table.insertRow();
@@ -204,10 +205,20 @@ export function resultsTable(race) {
       cell.textContent = value;
       tr.append(cell);
     }
+    return tr;
   };
-  row('th', ['', 'Total time', 'Best lap']);
-  race.players.forEach((p, i) => {
-    row('td', [`Player ${i + 1}`, formatTime(p.finishTime), formatTime(race.bestLap(i))]);
+  row('th', ['', '', 'Total time', 'Best lap']);
+  let estimated = false;
+  race.results().forEach((r, i) => {
+    estimated ||= r.estimated;
+    const tr = row('td', [i + 1, names(r.car), `${r.estimated ? '≈ ' : ''}${formatTime(r.time)}`, formatTime(r.bestLap)]);
+    if (r.car < 2) tr.className = `p${r.car + 1}`;
   });
-  return table;
+  if (!estimated) return table;
+  const box = document.createElement('div');
+  const note = document.createElement('p');
+  note.className = 'hint';
+  note.textContent = '≈ still driving: estimated from their average speed';
+  box.append(table, note);
+  return box;
 }

@@ -177,7 +177,9 @@ export function drapeOverGround(beam, groundAt) {
 }
 
 export class CarLights {
-  constructor(parent, materials, config) {
+  // real: light up things ahead with an actual light, not just a pool on the road
+  constructor(parent, materials, config, real = true) {
+    this.real = real;
     this.materials = materials;
     this.config = config;
     this.brake = 0;
@@ -186,7 +188,7 @@ export class CarLights {
     this.repair();
 
     // Lights up other cars and scenery ahead; the road itself uses the pool.
-    this.spot = new THREE.SpotLight(0xe6f0ff, config.spotIntensity, 40, 0.42, 0.9, 1); // fades gently, so that things close to the car don't burn out
+    this.spot = new THREE.SpotLight(0xe6f0ff, config.spotIntensity, 40, 0.42, 0.9, 0.4); // fades gently, so that cars ahead don't burn out
     this.spot.position.set(0, 0.55, 2.25);
     this.spot.target.position.set(0, 0.2, 14);
     this.beam = groundPool(beamTexture(), 0xeaf2ff, 13, 24, 14.2, 12);
@@ -200,10 +202,11 @@ export class CarLights {
       halo.position.set(side * 0.62, 0.71, -2.27);
       return halo;
     });
-    parent.add(this.spot, this.spot.target, this.beam, this.brakePool, this.reversePool, ...this.halos);
+    if (real) parent.add(this.spot, this.spot.target);
+    parent.add(this.beam, this.brakePool, this.reversePool, ...this.halos);
   }
 
-  drape(groundAt) { drapeOverGround(this.beam, groundAt); }
+  drape(groundAt) { if (this.beam.visible) drapeOverGround(this.beam, groundAt); }
 
   // side: 'L' or 'R', the driver's left or right
   crack(side) {
@@ -246,7 +249,8 @@ export class CarLights {
     const reach = 1 + (c.beamReachDark - 1) * darkness;
     this.beam.scale.set(0.5 + reach / 2, 1, reach);
     this.beam.position.z = 2.2 + 12 * reach;
-    setPool(this.beam, (c.roadBeam + (c.roadBeamDark - c.roadBeam) * darkness) * front);
+    const dayBeam = this.real ? c.roadBeam : 0;
+    setPool(this.beam, (dayBeam + (c.roadBeamDark - dayBeam) * darkness) * front);
     for (const halo of this.halos) setPool(halo, c.brakeHalo * this.brake);
     setPool(this.brakePool, c.brakePool * this.brake);
     setPool(this.reversePool, c.brakePool * this.reverse);

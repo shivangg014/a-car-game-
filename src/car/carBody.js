@@ -223,7 +223,7 @@ function buildCabin(parts) {
     };
     return [...angles.map((a) => point(a, 1)), ...angles.slice(0, -1).reverse().map((a) => point(a, -1))];
   });
-  const { panels } = gridGeometry(grid, (c, j) => {
+  const { whole, panels } = gridGeometry(grid, (c, j) => {
     const z = (zs[c] + zs[c + 1]) / 2;
     const row = Math.min(j, rows - 2 - j);
     if (row < SIDE) {
@@ -257,6 +257,7 @@ function buildCabin(parts) {
     parts.add('body', 'black', tube(along(j, -1.55, -0.72), 0.008));
   }
   for (const z of [0.13, -0.72, -1.55]) parts.add('body', 'black', tube(across(z, top, topEnd), 0.007));
+  return new SurfaceProjector(whole);
 }
 
 function addPanelLines(parts, surface) {
@@ -407,12 +408,12 @@ export function steeringWheelGeometry() {
   return parts.finish()[0].geometry;
 }
 
-// Returns { parts: [{ group, material, geometry }], surface } where surface lets other
-// files fit lights and wings to the bodywork.
+// Returns { parts, surface, roof }. surface (bodywork) and roof (cabin) let other files fit
+// lights, wings and stripes to them.
 export function buildBody(dims) {
   const parts = new PartCollector();
   const surface = buildShell(parts, dims);
-  buildCabin(parts);
+  const roof = buildCabin(parts);
   addPanelLines(parts, surface);
   addFrontDetails(parts, surface);
   addRearDetails(parts, surface);
@@ -420,5 +421,5 @@ export function buildBody(dims) {
   addSkirtsAndMirrors(parts);
   addUnderbody(parts, dims);
   addInterior(parts);
-  return { parts, surface };
+  return { parts, surface, roof };
 }

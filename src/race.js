@@ -27,7 +27,7 @@ export class Race {
       lapStart: 0,
       lapTimes: [],
       finishTime: null,
-      position: i + 1,
+      position: i < 2 ? carCount - 1 + i : i - 1, // the players start at the back
       distance: 0, // race distance that counts, used for positions
       wrongWayTime: 0,
       wrongWay: false,

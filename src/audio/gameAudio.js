@@ -63,7 +63,7 @@ export class GameAudio {
     const echo = context.createConvolver();
     echo.buffer = this.sounds.tunnel_echo.buffer;
     echo.connect(this.race);
-    this.players = this.simulation.cars.map((_, i) => {
+    this.players = [0, 1].map((i) => {
       const pan = context.createStereoPanner();
       pan.pan.value = i === 0 ? -config.pan : config.pan;
       pan.connect(this.race);
@@ -88,6 +88,11 @@ export class GameAudio {
         burning: false, lastCrash: { at: -1, speed: 0 },
       };
     });
+    // Engines of the nearest rivals: a few voices for each player, handed round as needed
+    this.voices = this.players.flatMap(({ out }, player) => Array.from({ length: config.rivalVoices }, () => {
+      const gain = this.#gain(0, out);
+      return { player, gain, source: this.#loop('engine_mid', gain), car: null, gearbox: new Gearbox(config.gearbox) };
+    }));
     this.trucks = this.simulation.trucks.list.map((truck) => {
       // One engine, heard by each player from their own distance
       const gains = this.players.map(({ out }) => this.#gain(0, out));
@@ -153,16 +158,17 @@ export class GameAudio {
 
   // Race events, from Race.takeEvents()
   event({ type, player }) {
-    if (!this.sounds || !this.running) return;
+    if (!this.sounds || !this.running || player > 1) return;
     const { volumes } = this.config;
     if (type === 'go') this.#play('go', this.race, volumes.countdown);
     else this.#play(type, this.players[player].out, volumes[type]);
   }
 
   // Crashes, from Simulation.takeImpacts(). Harder ones are louder and brighter.
-  impact({ car, kind, speed }) {
+  impact({ car, kind, speed, other }) {
     const { crashFrom, crashFull, crashPause, volumes } = this.config;
     if (!this.sounds || !this.running || speed < crashFrom) return;
+    if (car > 1) { this.#rivalCrash(car, kind, speed, other); return; }
     const player = this.players[car];
     const now = this.context.currentTime;
     const last = player.lastCrash;
@@ -175,13 +181,54 @@ export class GameAudio {
     });
   }
 
+  // A rival's crash, quieter with distance
+  #rivalCrash(car, kind, speed, other) {
+    if (other !== undefined && (other < 2 || other > car)) return; // heard through the other car
+    const now = this.context.currentTime;
+    this.rivalCrashes ??= new Map();
+    if (now - (this.rivalCrashes.get(car) ?? -9) < 0.4) return;
+    this.rivalCrashes.set(car, now);
+    const { crashFrom, crashFull, volumes } = this.config;
+    const force = clamp01((speed - crashFrom) / (crashFull - crashFrom));
+    this.players.forEach((player, i) => {
+      const near = this.#nearness(car, i, 22);
+      if (near > 0.03) this.#play(`crash_${kind}`, player.out, volumes.crash * 0.8 * near * (0.12 + 0.88 * force), { cutoff: 700 + 9000 * force * near });
+    });
+  }
+
+  // 1 beside the player, falling to 0 far away
+  #nearness(car, player, half) {
+    const [a, b] = [this.simulation.cars[car], this.simulation.cars[player]];
+    return Math.max(0, 1 / (1 + (Math.hypot(a.x - b.x, a.z - b.z) / half) ** 2) - 0.02);
+  }
+
+  #rivals(dt) {
+    const { cars, config: { car: { topSpeed } } } = this.simulation;
+    for (const player of [0, 1]) {
+      const near = cars.map((_, i) => i).slice(2).map((i) => ({ i, near: this.#nearness(i, player, this.config.rivalRange) }))
+        .sort((a, b) => b.near - a.near).slice(0, this.config.rivalVoices);
+      const voices = this.voices.filter((v) => v.player === player);
+      const wanted = new Set(near.map((n) => n.i));
+      const free = voices.filter((v) => !wanted.has(v.car));
+      for (const { i } of near) if (!voices.some((v) => v.car === i)) { const v = free.pop(); v.car = i; v.gearbox.reset(); }
+      for (const v of voices) {
+        const heard = near.find((n) => n.i === v.car);
+        this.#set(v.gain.gain, heard ? this.config.volumes.rivalEngine * heard.near : 0, 0.08);
+        if (!heard) continue;
+        v.gearbox.update(Math.abs(cars[v.car].forwardSpeed) / topSpeed, 1, false, dt);
+        this.#set(v.source.playbackRate, (v.gearbox.rpm / 4400) * (0.94 + (v.car % 4) * 0.04), 0.03);
+      }
+    }
+  }
+
   // --- Every frame ---
 
   // controls: what each player is pressing. poses: where each car is drawn.
   update(controls, dt) {
     if (!this.sounds || !this.running) return;
     this.#countdown();
-    this.simulation.cars.forEach((car, i) => this.#car(this.players[i], car, controls[i], i, dt));
+    this.players.forEach((player, i) => this.#car(player, this.simulation.cars[i], controls[i], i, dt));
+    this.#rivals(dt);
     this.trucks.forEach((entry) => this.#truck(entry));
   }
 
@@ -261,7 +308,8 @@ export class GameAudio {
     const horn = truck.honks !== entry.honks;
     entry.honks = truck.honks;
     const [cab] = truck.poses;
-    this.simulation.cars.forEach((car, i) => {
+    gains.forEach((_, i) => {
+      const car = this.simulation.cars[i];
       const distance = Math.hypot(cab.x - car.x, cab.z - car.z);
       const heard = Math.max(0, 1 / (1 + (distance / truckRange) ** 2) - 0.02);
       this.#set(gains[i].gain, volumes.truckEngine * heard, 0.08);

@@ -1,6 +1,7 @@
 // Draws the simulation: one scene, two cameras side by side.
 import * as THREE from 'three';
 import { prepareCarGlb } from './car/carGltf.js';
+import { carLook } from './car/carLook.js';
 import { crashTextures } from './car/carLights.js';
 import { CarModel } from './car/carModel.js';
 import { ChaseCamera } from './chaseCamera.js';
@@ -10,6 +11,7 @@ import { IndoorShading } from './indoorShading.js';
 import { Grass } from './grass.js';
 import { noiseMap } from './groundShading.js';
 import { createMudMeshes } from './mudMesh.js';
+import { NameTag } from './nameTags.js';
 import { Particles } from './particles.js';
 import { RaceMarkers } from './raceMarkers.js';
 import { createRoadside } from './roadside.js';
@@ -52,6 +54,7 @@ export class View {
   constructor(canvas, simulation, config, quality, { images, skies, carGlb = null }) {
     this.simulation = simulation;
     this.config = config;
+    this.views = [0, 1]; // one per player
     this.renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance' });
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -67,16 +70,18 @@ export class View {
     this.tunnelMeshes = createTunnelMeshes(this.scene, simulation.tunnels, this.indoors, materials);
 
     this.roadside = createRoadside(this.scene, simulation.track, simulation.scenery, config.environment);
-    this.markers = new RaceMarkers(this.scene, simulation, simulation.cars.length);
+    this.markers = new RaceMarkers(this.scene, simulation, this.views.length);
     this.grass = new Grass(this.scene, simulation.track, (x, z) => (
       simulation.tunnels.onBank(x, z, 1) ? -5 : simulation.track.nearest(x, z).distance - simulation.track.halfWidth
     ));
-    this.forest = new Forest(this.scene, this.renderer, simulation.scenery, images, simulation.cars.length);
+    this.forest = new Forest(this.scene, this.renderer, simulation.scenery, images, this.views.length);
 
-    this.models = simulation.cars.map((_, i) => new CarModel(i, {
+    this.looks = simulation.allCars.map((_, i) => carLook(i, config));
+    this.models = this.looks.map((look, i) => new CarModel(look, {
       config: config.carModel,
-      glb: carGlb && prepareCarGlb(carGlb, config.carModel.playerColors[i], config.carModel),
+      glb: i < 2 && carGlb ? prepareCarGlb(carGlb, look.color, config.carModel) : null,
     }));
+    this.tags = this.looks.map((look) => (look.rival ? new NameTag(this.scene, look, config.rivals) : null));
     this.carIndoors = this.models.map((m) => {
       this.scene.add(m.group);
       return this.#shadeIndoors(m.group);
@@ -86,15 +91,15 @@ export class View {
       const indoor = this.indoors.createIndoor();
       model.materials.forEach((m) => this.indoors.shadeObject(m, indoor));
       this.scene.add(model.group);
-      return { truck, model, indoor, solid: simulation.cars.map(() => 1) }; // solid: 0-1 for each camera
+      return { truck, model, indoor, solid: this.views.map(() => 1) }; // solid: 0-1 for each camera
     });
-    this.cameras = simulation.cars.map(() => new ChaseCamera(config.camera, config.car.topSpeed, this.groundAt, (pose, position) => simulation.tunnels.keepCameraClear(pose, position)));
+    this.cameras = this.views.map(() => new ChaseCamera(config.camera, config.car.topSpeed, this.groundAt, (pose, position) => simulation.tunnels.keepCameraClear(pose, position)));
 
     this.particles = new Particles(this.scene, config.damage, this.groundAt);
     this.effects = new Effects(this.scene, noiseMap(), config.effects, this.groundAt);
     createMudMeshes(this.scene, simulation.track, simulation.mud, images);
     this.tracks = new TyreTracks(this.scene, this.groundAt, config.mud.trackSeconds);
-    this.dirt = simulation.cars.map(() => ({ amount: 0, wet: false })); // mud on each car
+    this.dirt = this.models.map(() => ({ amount: 0, wet: false })); // mud on each car
 
     // Each player's speed lines are on a layer only that player's camera can see.
     this.speedLines = this.cameras.map(({ camera }, i) => {
@@ -166,6 +171,11 @@ export class View {
 
   // Undo crash damage, for a new race.
   repairCars() {
+    this.models.forEach((m, i) => {
+      const racing = i < this.simulation.cars.length;
+      m.group.visible = racing;
+      if (this.tags[i] && !racing) this.tags[i].sprite.visible = false;
+    });
     this.models.forEach((m) => m.damage.reset());
     this.particles.clear();
     this.effects.clear();
@@ -176,7 +186,7 @@ export class View {
   // Show crashes reported by the simulation. Returns [{ car, severity }] for those that
   // were hard enough to matter.
   showImpacts(impacts) {
-    const { damage, carModel } = this.config;
+    const { damage } = this.config;
     return impacts.flatMap(({ car: i, x, z, nx, nz, speed }) => {
       const car = this.simulation.cars[i];
       const sin = Math.sin(car.heading);
@@ -185,8 +195,8 @@ export class View {
       const severity = this.models[i].damage.hit(toCar(x - car.x, z - car.z), toCar(nx, nz), speed);
       if (!severity) return [];
       const at = new THREE.Vector3(x, car.y + 0.35 + Math.random() * 0.25, z);
-      this.particles.burst(at, { x: -nx, z: -nz }, { x: car.vx, z: car.vz }, severity, carModel.playerColors[i]);
-      this.cameras[i].addShake(damage.cameraShake * severity);
+      this.particles.burst(at, { x: -nx, z: -nz }, { x: car.vx, z: car.vz }, severity, this.looks[i].color);
+      this.cameras[i]?.addShake(damage.cameraShake * severity);
       return [{ car: i, severity }];
     });
   }
@@ -212,6 +222,18 @@ export class View {
     d.wet = wet;
   }
 
+  // Detail and name tags for one player's view
+  #prepareRivals(camera) {
+    camera.updateMatrixWorld();
+    const taken = [];
+    this.poses.map((pose, i) => ({ pose, i, distance: Math.hypot(pose.x - camera.position.x, pose.z - camera.position.z) }))
+      .sort((a, b) => a.distance - b.distance)
+      .forEach(({ pose, i, distance }) => {
+        this.models[i].setDetail(distance < this.config.rivals.detailRange);
+        this.tags[i]?.show(pose, camera, true, taken);
+      });
+  }
+
   #updateTrucks(alpha, dt) {
     for (const entry of this.trucks) {
       const { truck, model, indoor } = entry;
@@ -228,7 +250,7 @@ export class View {
       });
       this.indoors.updateObject(indoor, poses[0].x, poses[0].z);
       this.roadside.addLight(poses[0].x, poses[0].z, indoor.lampLight.value);
-      const near = Math.min(...this.poses.map((p) => Math.hypot(p.x - poses[0].x, p.z - poses[0].z)));
+      const near = Math.min(...this.views.map((i) => Math.hypot(this.poses[i].x - poses[0].x, this.poses[i].z - poses[0].z)));
       model.update(poses, {
         speed: truck.speed, braking: truck.braking, signal: truck.signal,
         darkness: Math.max(indoor.darkness, this.time.look.lampsNeeded), distance: near,
@@ -256,7 +278,7 @@ export class View {
     this.poses = this.simulation.cars.map((car, i) => {
       if (car.teleported) {
         car.teleported = false;
-        this.cameras[i].snap({ ...car, slope: this.simulation.track.slopeAt(car.x, car.z, car.heading) });
+        this.cameras[i]?.snap({ ...car, slope: this.simulation.track.slopeAt(car.x, car.z, car.heading) });
       }
       const from = car.previous;
       const pose = {
@@ -279,11 +301,13 @@ export class View {
       const darkness = Math.max(indoor.darkness, this.time.look.lampsNeeded);
       model.update({ ...lightState(car), darkness }, dt);
       model.group.updateMatrixWorld();
-      model.lights.drape(this.groundAt);
+      if (i < 2 || this.time.look.lampsNeeded || darkness) model.lights.drape(this.groundAt);
       const { nitro } = this.config;
       const boost = car.nitro.level;
-      this.cameras[i].update(pose, car, aspect, dt, { fov: nitro.cameraFov * boost, shake: nitro.cameraShake * boost });
-      this.speedLines[i].update(nitro.speedLines * boost, aspect, dt);
+      if (this.cameras[i]) {
+        this.cameras[i].update(pose, car, aspect, dt, { fov: nitro.cameraFov * boost, shake: nitro.cameraShake * boost });
+        this.speedLines[i].update(nitro.speedLines * boost, aspect, dt);
+      }
       return pose;
     });
     this.#updateTrucks(alpha, dt);
@@ -296,9 +320,10 @@ export class View {
     this.forest.update(dt);
     this.grass.update(dt);
     this.markers.update(dt);
-    this.poses.forEach((pose, i) => this.forest.updateView(i, pose));
+    for (const i of this.views) this.forest.updateView(i, this.poses[i]);
     this.pipeline.render((i) => {
       this.trucks.forEach(({ model, solid }) => { model.look.solid.value = solid[i]; });
+      this.#prepareRivals(this.cameras[i].camera);
       this.time.aimShadows(this.poses[i]);
       this.time.setHaze(this.carIndoors[i].darkness, this.config.tunnels); // only for the player inside
       this.renderer.render(this.scene, this.cameras[i].camera);

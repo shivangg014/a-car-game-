@@ -48,6 +48,10 @@ export class Simulation {
     this.rivals.restart(this.cars.slice(2).map((_, k) => k + 2), difficulty);
   }
 
+  carName(i) {
+    return i < 2 ? `Player ${i + 1}` : this.config.rivals.drivers[i - 2].name;
+  }
+
   resetCar(i) {
     if (!this.race.canDrive(i)) return;
     this.#putAt(i, this.race.resetDistance(i, this.cars[i]));

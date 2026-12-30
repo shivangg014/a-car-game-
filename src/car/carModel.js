@@ -6,40 +6,66 @@ import { CarDamage } from './carDamage.js';
 import { CarLights, buildLights, createLightMaterials } from './carLights.js';
 import { createCarMaterials } from './carMaterials.js';
 import { ExhaustFlames, buildNitroBottle, createNitroMaterials } from './carNitro.js';
+import { buildFarCar } from './carFar.js';
+import { buildLivery, createLiveryMaterials } from './carLivery.js';
 import { buildSpoiler } from './carSpoiler.js';
 import { buildWheel } from './carWheels.js';
+import { PartCollector } from './geometryTools.js';
 import { contactShadowTexture } from '../textures.js';
 
 const MUD_COLOR = new THREE.Color(0.08, 0.05, 0.028);
-let blueprint = null; // geometry is slow to build, so both cars start from the same one
+let blueprint = null; // geometry is slow to build, so all cars start from the same one
 
 function getBlueprint(config) {
   if (!blueprint) {
-    const { parts, surface } = buildBody(config);
+    const { parts, surface, roof } = buildBody(config);
+    const livery = new PartCollector();
+    buildLivery(livery, surface, roof);
     buildLights(parts, surface);
     buildSpoiler(parts, surface);
     buildNitroBottle(parts, surface);
-    blueprint = { parts: parts.finish(), wheel: buildWheel(config), steeringWheel: steeringWheelGeometry() };
+    blueprint = { parts: parts.finish(), livery: livery.finish(), wheel: buildWheel(config), steeringWheel: steeringWheelGeometry() };
   }
   return blueprint;
 }
 
 export class CarModel {
-  // glb: optional result of loadCarGlb(), used instead of the code-built car.
-  constructor(player, { config = CONFIG.carModel, glb = null } = {}) {
+  // look: from carLook(). glb: optional result of loadCarGlb(), used instead of the
+  // code-built car. Rivals have no real headlight, and a light model for the distance.
+  constructor(look, { config = CONFIG.carModel, glb = null } = {}) {
     this.config = config;
-    this.player = player;
+    this.look = look;
     this.group = new THREE.Group();
-    this.materials = { ...createCarMaterials(player, config), ...createLightMaterials(), ...createNitroMaterials() };
+    this.close = new THREE.Group(); // everything with full detail
+    this.group.add(this.close);
+    this.materials = {
+      ...createCarMaterials(look, config), ...createLightMaterials(), ...createNitroMaterials(),
+      ...(look.rival ? createLiveryMaterials(look) : {}),
+    };
     this.wheels = []; // { pivot (steers), spinner (rolls), front }
     this.panels = {}; // body, frontBumper, ... each a Group whose meshes can be dented
 
     if (glb) this.#useGlb(glb);
     else this.#buildFromCode();
-    this.lights = new CarLights(this.group, this.materials, config.lights);
+    if (look.rival) this.#addFar();
+    this.lights = new CarLights(this.group, this.materials, config.lights, !look.rival);
     this.flames = new ExhaustFlames(this.group, CONFIG.nitro);
-    this.damage = new CarDamage(this, CONFIG.damage, config);
+    this.damage = new CarDamage(this, CONFIG.damage, config, !look.rival);
     this.group.add(this.#contactShadow());
+  }
+
+  #addFar() {
+    this.materials.far = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.35, roughness: 0.32, envMapIntensity: this.config.reflectionStrength });
+    this.far = buildFarCar(getBlueprint(this.config), this.look, this.materials, this.config);
+    this.far.visible = false;
+    this.group.add(this.far);
+  }
+
+  // Full detail or the light version? Set before each view is drawn.
+  setDetail(full) {
+    if (!this.far) return;
+    this.close.visible = full;
+    this.far.visible = !full;
   }
 
   // Mud on the car: 0 clean to 1 covered
@@ -68,8 +94,9 @@ export class CarModel {
   }
 
   #buildFromCode() {
-    const { parts, wheel, steeringWheel } = getBlueprint(this.config);
-    for (const { group, material, geometry } of parts) {
+    const { parts, livery, wheel, steeringWheel } = getBlueprint(this.config);
+    for (const { group, material, geometry } of this.look.rival ? [...parts, ...livery] : parts) {
+      if (group === 'wing' && !this.look.wing) continue;
       this.#panel(group).add(this.#mesh(geometry.clone(), material));
     }
     this.#addWheels(wheel);
@@ -79,15 +106,15 @@ export class CarModel {
     holder.rotation.x = STEERING_WHEEL.tilt;
     this.steeringWheel = this.#mesh(steeringWheel, 'cabin');
     holder.add(this.steeringWheel);
-    this.group.add(holder);
+    this.close.add(holder);
   }
 
   #useGlb({ body, wheels, lamps }) {
     this.materials = { ...this.materials, ...lamps };
     this.panels.body = body;
-    this.group.add(body);
+    this.close.add(body);
     for (const { pivot, spinner, front } of wheels) {
-      this.group.add(pivot);
+      this.close.add(pivot);
       this.wheels.push({ pivot, spinner, front });
     }
     this.group.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
@@ -96,7 +123,7 @@ export class CarModel {
   #panel(name) {
     if (!this.panels[name]) {
       this.panels[name] = new THREE.Group();
-      this.group.add(this.panels[name]);
+      this.close.add(this.panels[name]);
     }
     return this.panels[name];
   }
@@ -132,7 +159,7 @@ export class CarModel {
         // Calipers sit behind the axle at the front and ahead of it at the rear.
         still.children.forEach((m) => { m.rotation.x = (front ? 1 : -1) * side * 0.35 + ((front ? 1 : 0) + (side > 0 ? 0 : 1)) * Math.PI; });
         pivot.add(spinner, still);
-        this.group.add(pivot);
+        this.close.add(pivot);
         this.wheels.push({ pivot, spinner, front });
       }
     }

@@ -5,7 +5,8 @@ import * as THREE from 'three';
 const DENTABLE = ['body', 'frontBumper', 'rearBumper'];
 
 export class CarDamage {
-  constructor(model, config, dims) {
+  // practise: get ready for the first crash; only worth it for the players' cars
+  constructor(model, config, dims, practise = true) {
     this.model = model;
     this.config = config;
     this.dims = dims;
@@ -21,7 +22,7 @@ export class CarDamage {
     // Practice dents, undone at once: JavaScript runs slowly the first few times, which
     // would otherwise be felt as a stutter in the first crash.
     this.reset();
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; practise && i < 6; i++) {
       this.cooldown = 0;
       this.hit({ x: 0.5, z: 2 - i * 0.8 }, { x: 0.6, z: 0.8 }, 12);
     }

@@ -165,13 +165,14 @@ function sharedTextures() {
   return shared;
 }
 
-export function createCarMaterials(player, config) {
+// look: see carLook.js
+export function createCarMaterials(look, config) {
   sharedTextures();
   const Standard = THREE.MeshStandardMaterial;
   const Physical = THREE.MeshPhysicalMaterial;
 
   const paint = new Physical({
-    color: config.playerColors[player], metalness: config.paintMetalness, roughness: config.paintRoughness,
+    color: look.color, metalness: config.paintMetalness, roughness: config.paintRoughness,
     clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: config.reflectionStrength,
   });
   const dirt = { value: 0 }; // 0-1, shared by all the bodywork that gets muddy
@@ -185,7 +186,7 @@ export function createCarMaterials(player, config) {
       clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.3, depthWrite: false,
     }),
     chrome: new Standard({ color: 0xe8ebef, metalness: 1, roughness: 0.07, side: THREE.DoubleSide }),
-    alloy: new Standard({ color: 0x6d7178, metalness: 1, roughness: 0.3, side: THREE.DoubleSide }),
+    alloy: new Standard({ color: look.rims ?? 0x6d7178, metalness: 1, roughness: 0.3, side: THREE.DoubleSide }),
     carbon: new Physical({ map: shared.carbon, color: 0x777777, roughness: 0.5, clearcoat: 0.3, envMapIntensity: 0.4, clearcoatRoughness: 0.08 }),
     gloss: new Physical({ color: 0x050607, metalness: 0, roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.04 }),
     black: new Standard({ color: 0x08090a, roughness: 0.85 }),
@@ -195,7 +196,7 @@ export function createCarMaterials(player, config) {
     brake: new Standard({ map: shared.brake, metalness: 0.9, roughness: 0.38, side: THREE.DoubleSide }),
     caliper: new Physical({ color: config.caliperColor, roughness: 0.35, clearcoat: 0.8 }),
     cabin: new Standard({ color: 0x1b1c1f, roughness: 0.8 }),
-    seat: new Standard({ color: config.seatColors[player], roughness: 0.7 }),
-    plate: new Standard({ map: plateTexture(config.plates[player]), roughness: 0.45 }),
+    seat: new Standard({ color: look.seat, roughness: 0.7 }),
+    plate: new Standard({ map: plateTexture(look.plate), roughness: 0.45 }),
   };
 }

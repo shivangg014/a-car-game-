@@ -12,7 +12,11 @@ body {
 .half { position: absolute; top: 0; bottom: 0; width: 50%; }
 .half[data-player='1'] { left: 50%; }
 .half .top { position: absolute; top: 20px; left: 24px; right: 24px; display: flex; justify-content: space-between; align-items: flex-start; }
-.half .position { font-size: 52px; font-weight: 800; line-height: 1; }
+.half .position { font-size: 56px; font-weight: 800; line-height: 1; }
+.half .position b { font-weight: 800; }
+.half .position small { font-size: 26px; font-weight: 700; color: #fff; }
+.half .gaps { margin-top: 6px; font-size: 16px; font-weight: 700; line-height: 1.4; }
+.half .gaps span { display: block; min-height: 1.4em; }
 .half[data-player='0'] .position { color: var(--p1); }
 .half[data-player='1'] .position { color: var(--p2); }
 .half .timing { text-align: right; font-size: 18px; font-weight: 600; line-height: 1.35; }
@@ -81,3 +85,7 @@ th { color: #b3bfd1; font-size: 14px; }
 .gate h1 { font-size: 56px; margin: 0 0 18px; }
 .gate p { font-size: 22px; animation: breathe 1.8s ease-in-out infinite; }
 @keyframes breathe { 50% { opacity: 0.45; } }
+tr.p1 td { color: var(--p1); }
+tr.p2 td { color: var(--p2); }
+#dialog-body td, #dialog-body th { padding: 5px 14px; }
+#dialog-body td:nth-child(2), #dialog-body th:nth-child(2) { text-align: left; font-weight: 700; }

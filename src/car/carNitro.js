@@ -8,7 +8,7 @@ import { tube } from './geometryTools.js';
 const BOTTLE_Z = -1.72;
 
 export function buildNitroBottle(parts, surface) {
-  const group = 'spoiler';
+  const group = 'bottle';
   const r = 0.066;
   const y = surface.hit(1, 1, 0.2, BOTTLE_Z).point.y + r + 0.018;
   const lathe = (points) => new THREE.LatheGeometry(points.map((p) => new THREE.Vector2(...p)), 32)

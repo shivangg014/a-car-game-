@@ -17,6 +17,8 @@ const SETTINGS = {
   quality: { options: ['high', 'low'], start: 'high' },
   time: { options: Object.keys(CONFIG.environment.times), start: CONFIG.race.timeOfDay },
   volume: { options: CONFIG.sound.choices.map(String), start: String(CONFIG.sound.startVolume) },
+  rivals: { options: CONFIG.rivals.choices.map(String), start: String(CONFIG.rivals.count) },
+  difficulty: { options: Object.keys(CONFIG.rivals.difficulties), start: CONFIG.rivals.difficulty },
   laps: { options: CONFIG.race.lapChoices.map(String), start: String(CONFIG.race.laps) },
 };
 const loadSetting = (name) => {
@@ -48,6 +50,8 @@ class Game {
     picker('quality', (value) => this.view.setQuality(value));
     picker('time', (value) => this.view.setTimeOfDay(value));
     picker('laps');
+    picker('rivals');
+    picker('difficulty');
     this.audio = new GameAudio(this.simulation, CONFIG.sound);
     // The sound setting is on two screens, which are kept the same.
     this.soundPickers = [...document.querySelectorAll('.sound')].map((root) => new Picker(root, 0, (value) => this.setVolume(value)));
@@ -101,7 +105,7 @@ class Game {
   }
 
   #resetRace() {
-    this.simulation.restart({ laps: Number(this.laps) });
+    this.simulation.restart({ laps: Number(this.laps), rivals: Number(this.rivals), difficulty: this.difficulty });
     this.view.repairCars();
     this.hud.reset();
     this.audio.reset();
@@ -139,8 +143,8 @@ class Game {
     this.resultsReadyAt = performance.now() + CONFIG.race.resultsDelay * 1000;
     const winner = this.simulation.race.winner();
     this.dialog.show({
-      title: winner === null ? 'Dead heat!' : `Player ${winner + 1} wins!`,
-      body: resultsTable(this.simulation.race),
+      title: winner === null ? 'Dead heat!' : `${this.simulation.carName(winner)} wins!`,
+      body: resultsTable(this.simulation.race, (i) => this.simulation.carName(i)),
       buttons: [
         { label: 'Race again', primary: true, onClick: () => this.startRace() },
         { label: 'Change settings', onClick: () => this.openMenu() },
@@ -227,6 +231,7 @@ class Game {
     impacts.forEach((hit) => this.audio.impact(hit));
     this.audio.update(controls, dt);
     for (const { car, severity } of this.view.showImpacts(impacts)) {
+      if (car > 1) continue;
       this.input.rumble(this.devices[car], 0.3 + severity * 0.7, 0.4 + severity * 0.6, 120 + severity * 260);
       this.nextRumble = performance.now() + 380; // let the crash be felt over the nitro
     }

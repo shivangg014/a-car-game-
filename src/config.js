@@ -171,6 +171,9 @@ export const CONFIG = {
     blockPause: 9, // seconds before the same driver may block again
     pressure: 1.8, // mistakes are this many times likelier with a car close behind
     stuckSeconds: 4, // put back on the track after this long without progress
+    detailRange: 24, // full detail, including dents, for rivals this close to a camera
+    tagRange: 85, // names show over rivals nearer than this
+    tagHeight: 0.026, // size of the names
     finishedSpeed: 26, // they drive on calmly after the finish
     randomSeed: 21,
   },
@@ -303,10 +306,10 @@ export const CONFIG = {
     lights: {
       headlightGlow: 6, // brightness of the lamps themselves
       roadBeam: 0.2, // light on the road ahead by day
-      roadBeamDark: 0.2, // and in the dark, on top of the spotlight
+      roadBeamDark: 0.26, // and in the dark, on top of the spotlight
       beamReachDark: 2.1, // how many times further the beam reaches in the dark
-      spotIntensity: 12, // light on cars and scenery ahead by day
-      spotIntensityDark: 165, // and in the dark
+      spotIntensity: 4, // light on cars and scenery ahead by day
+      spotIntensityDark: 20, // and in the dark
       tailGlow: 0.35, // tail lights when not braking
       brakeGlow: 1.9, // tail lights when braking (much higher turns orange)
       brakeHalo: 0.75, // red glow around them
@@ -419,11 +422,13 @@ export const CONFIG = {
     startVolume: 0.75,
     volumes: { // loudness of each kind of sound
       engine: 0.34, gearShift: 0.16, nitro: 0.5, nitroStart: 0.7, nitroEnd: 0.4,
-      crash: 1.1, screech: 0.3, grass: 0.55, wind: 0.32, truckEngine: 0.75, horn: 0.6, mud: 0.7, splash: 0.6,
+      crash: 1.1, screech: 0.3, grass: 0.55, wind: 0.32, truckEngine: 0.75, horn: 0.6, mud: 0.7, splash: 0.6, rivalEngine: 0.4,
       countdown: 0.4, checkpoint: 0.35, lap: 0.4, finish: 0.55, missed: 0.4,
     },
     pan: 0.4, // player 1 this far left, player 2 this far right (1 = fully)
     tunnelEcho: 0.55,
+    rivalVoices: 2, // engines of this many rivals are heard by each player, nearest first
+    rivalRange: 11, // metres at which a rival has half its loudness
     truckRange: 16, // metres at which a truck has half its loudness
     crashFrom: 1.5, // impact speeds (m/s): quietest crash that is heard...
     crashFull: 28, // ...and the speed that gives full loudness

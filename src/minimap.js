@@ -89,10 +89,12 @@ export class Minimap {
 
     ctx.strokeStyle = '#fff';
     ctx.lineWidth = 2;
-    cars.forEach((car, i) => {
+    // Players last and larger, so they are never hidden
+    cars.map((car, i) => [car, i]).reverse().forEach(([car, i]) => {
       ctx.fillStyle = this.colors[i];
+      ctx.lineWidth = i < 2 ? 2 : 1;
       ctx.beginPath();
-      ctx.arc(...this.toMap(car.x, car.z), 5, 0, Math.PI * 2);
+      ctx.arc(...this.toMap(car.x, car.z), i < 2 ? 5.5 : 4, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     });

@@ -37,7 +37,7 @@ const smooth = (points) => new THREE.Shape(
 );
 
 export function buildSpoiler(parts, surface) {
-  const group = 'spoiler';
+  const group = 'wing';
   parts.add(group, 'carbon', sideExtrude(aerofoil(0.3, Z + 0.15, HEIGHT, 0.16), SPAN, 0));
   parts.add(group, 'carbon', sideExtrude(aerofoil(0.1, Z - 0.12, HEIGHT + 0.085, 0.5), SPAN, 0, 0.002)); // upper flap
 
