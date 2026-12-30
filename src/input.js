@@ -3,7 +3,7 @@
 import { CONFIG } from './config.js';
 
 // Browser "standard" gamepad layout, which a DualShock 4 uses in Chrome.
-const PAD = { STEER_AXIS: 0, CIRCLE: 1, SQUARE: 2, TRIANGLE: 3, L2: 6, R2: 7, OPTIONS: 9 };
+const PAD = { STEER_AXIS: 0, CIRCLE: 1, SQUARE: 2, TRIANGLE: 3, L2: 6, R2: 7, OPTIONS: 9, CROSS: 0, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
 
 export const DEVICES = {
   pad1: { label: 'Controller 1', slot: 0 },
@@ -102,6 +102,31 @@ export class Input {
 
   optionsPressed(deviceIds) {
     return deviceIds.some((id) => this.slots[DEVICES[id].slot]?.pressed.has(PAD.OPTIONS));
+  }
+
+  // Menu controls from any controller or the arrow keys: { move: [x, y] or null, press }.
+  // Holding a direction repeats it.
+  readMenu(now) {
+    let [x, y] = [0, 0];
+    let press = false;
+    for (const { pad, down, pressed } of this.slots) {
+      if (!pad) continue;
+      const stick = (v) => (Math.abs(v) > 0.6 ? Math.sign(v) : 0);
+      x ||= stick(pad.axes[0]) || down.has(PAD.RIGHT) - down.has(PAD.LEFT);
+      y ||= stick(pad.axes[1]) || down.has(PAD.DOWN) - down.has(PAD.UP);
+      press ||= pressed.has(PAD.CROSS);
+    }
+    x ||= this.keysDown.has('ArrowRight') - this.keysDown.has('ArrowLeft');
+    y ||= this.keysDown.has('ArrowDown') - this.keysDown.has('ArrowUp');
+    if (x) y = 0;
+    const direction = x || y ? `${x},${y}` : null;
+    let move = null;
+    if (direction && (direction !== this.menuDirection || now > this.menuRepeatAt)) {
+      move = [x, y];
+      this.menuRepeatAt = now + (direction === this.menuDirection ? 160 : 420);
+    }
+    this.menuDirection = direction;
+    return { move, press };
   }
 
   read(deviceId) {

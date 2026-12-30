@@ -5,7 +5,9 @@ import { noise2, seededRandom } from './random.js';
 export const TREE_KINDS = ['oak', 'maple', 'birch', 'spruce'];
 
 export class Scenery {
-  constructor(track, tunnels, config) {
+  // markers: poles that must be kept clear, as [{ kind, x, z, radius }]
+  constructor(track, tunnels, config, markers) {
+    this.markers = markers;
     this.track = track;
     this.tunnels = tunnels;
     this.config = config;
@@ -26,6 +28,7 @@ export class Scenery {
         obstacles.addPost('barrier', p.x, p.z, 0.2);
       }
     }
+    for (const { x, z, radius } of this.markers) obstacles.addPost('barrier', x, z, radius);
     for (const { x, z } of this.lampPosts) obstacles.addPost('barrier', x, z, 0.16);
     for (const { posts } of this.signs) for (const p of posts) obstacles.addPost('barrier', p.x, p.z, 0.08);
     for (const t of this.trees) obstacles.addPost('tree', t.x, t.z, t.trunk);
@@ -77,8 +80,12 @@ export class Scenery {
         const s = track.wrap(start + i * lampPostSpacing);
         const side = i % 2 ? 1 : -1;
         return { ...track.pointAt(s, side * (track.halfWidth + 2.4)), s, side };
-      }).filter(({ s }) => tunnels.depthAt(s) < -12 && Math.abs(track.delta(0, s)) > 12);
+      }).filter(({ x, z }) => this.#clearOfMarkers(x, z)).filter(({ s }) => tunnels.depthAt(s) < -12 && Math.abs(track.delta(0, s)) > 12);
     });
+  }
+
+  #clearOfMarkers(x, z) {
+    return this.markers.every((m) => Math.hypot(m.x - x, m.z - z) > 3.5);
   }
 
   // Arrow boards round the outside of tight corners, and a warning sign ahead of them
@@ -88,6 +95,7 @@ export class Scenery {
     const signs = [];
     const add = (kind, s, lateral, width, arrow) => {
       const p = track.pointAt(s, lateral);
+      if (!this.#clearOfMarkers(p.x, p.z)) return;
       const reach = width > 1.2 ? [-width * 0.36, width * 0.36] : [0];
       const posts = reach.map((d) => ({ x: p.x - Math.cos(p.heading) * d, z: p.z + Math.sin(p.heading) * d }));
       signs.push({ kind, ...p, posts, width, arrow });
@@ -119,7 +127,8 @@ export class Scenery {
       taken.set(key(i, j), true);
       return true;
     };
-    const signClear = (x, z) => this.signs.every((p) => Math.hypot(p.x - x, p.z - z) > 6)
+    const signClear = (x, z) => this.markers.every((p) => Math.hypot(p.x - x, p.z - z) > 6)
+      && this.signs.every((p) => Math.hypot(p.x - x, p.z - z) > 6)
       && this.lampPosts.every((p) => Math.hypot(p.x - x, p.z - z) > 5);
 
     const place = (list, count, clearance, gap, make) => {

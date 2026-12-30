@@ -4,33 +4,49 @@ import { CONFIG } from './config.js';
 import { Hud } from './hud.js';
 import { loadImages, loadSky } from './images.js';
 import { Input } from './input.js';
-import { Dialog, QualityPicker, StartScreen, resultsTable } from './screens.js';
+import { Dialog, MenuFocus, Picker, StartScreen, resultsTable } from './screens.js';
 import { Simulation } from './simulation.js';
 import { View } from './view.js';
 
 const { timestep, maxFrameTime } = CONFIG.simulation;
 const RESET_KEYS = { pad1: 'Triangle', pad2: 'Triangle', wasd: 'R', arrows: 'Backspace' };
 
-const QUALITY_KEY = 'racer-quality';
-const loadQuality = () => (localStorage.getItem(QUALITY_KEY) === 'low' ? 'low' : 'high');
+// Choices from the start screen, remembered by the browser
+const SETTINGS = {
+  quality: { options: ['high', 'low'], start: 'high' },
+  time: { options: Object.keys(CONFIG.environment.times), start: CONFIG.race.timeOfDay },
+  laps: { options: CONFIG.race.lapChoices.map(String), start: String(CONFIG.race.laps) },
+};
+const loadSetting = (name) => {
+  const saved = localStorage.getItem(`racer-${name}`);
+  return SETTINGS[name].options.includes(saved) ? saved : SETTINGS[name].start;
+};
 
 class Game {
   // assets: { images, skies, carGlb }
   constructor(assets) {
     this.input = new Input();
     this.simulation = new Simulation();
-    const quality = loadQuality();
-    this.view = new View(document.getElementById('view'), this.simulation, CONFIG, quality, assets);
+    this.view = new View(document.getElementById('view'), this.simulation, CONFIG, loadSetting('quality'), assets);
     this.hud = new Hud(this.simulation, CONFIG);
     this.dialog = new Dialog();
     this.startScreen = new StartScreen(this.input, (devices) => {
       this.devices = [...devices];
       this.startRace();
     });
-    new QualityPicker(quality, (name) => {
-      localStorage.setItem(QUALITY_KEY, name);
-      this.view.setQuality(name);
-    });
+    this.focus = new MenuFocus();
+    const picker = (name, apply) => {
+      this[name] = loadSetting(name);
+      new Picker(name, this[name], (value) => {
+        this[name] = value;
+        localStorage.setItem(`racer-${name}`, value);
+        apply?.(value);
+      });
+    };
+    picker('quality', (value) => this.view.setQuality(value));
+    picker('time', (value) => this.view.setTimeOfDay(value));
+    picker('laps');
+    this.view.setTimeOfDay(this.time);
     this.devices = this.startScreen.devices;
     this.accumulator = 0;
     this.lastFrame = null;
@@ -55,13 +71,15 @@ class Game {
     this.accumulator = 0;
     this.startScreen.hide();
     this.dialog.hide();
+    document.activeElement?.blur(); // so game keys don't press a hidden button
     this.hud.setVisible(true);
     this.state = 'racing';
   }
 
   #resetRace() {
-    this.simulation.restart();
+    this.simulation.restart({ laps: Number(this.laps) });
     this.view.repairCars();
+    this.hud.reset();
   }
 
   pause() {
@@ -77,7 +95,7 @@ class Game {
       buttons: [
         { label: 'Resume', primary: true, onClick: () => this.resume() },
         { label: 'Restart race', onClick: () => this.startRace() },
-        { label: 'Change controls', onClick: () => this.openMenu() },
+        { label: 'Change settings', onClick: () => this.openMenu() },
       ],
     });
   }
@@ -85,6 +103,7 @@ class Game {
   resume() {
     if (this.#disconnectedPlayers().length) return; // still waiting for a controller
     this.dialog.hide();
+    document.activeElement?.blur();
     this.state = 'racing';
   }
 
@@ -97,7 +116,7 @@ class Game {
       body: resultsTable(this.simulation.race),
       buttons: [
         { label: 'Race again', primary: true, onClick: () => this.startRace() },
-        { label: 'Change controls', onClick: () => this.openMenu() },
+        { label: 'Change settings', onClick: () => this.openMenu() },
       ],
     });
   }
@@ -119,14 +138,18 @@ class Game {
     if (this.state === 'racing' && this.simulation.race.phase === 'finished') this.showResults();
 
     this.view.render(this.accumulator / timestep, running ? dt : 0);
-    if (this.state !== 'menu') this.hud.update(this.devices.map((id) => RESET_KEYS[id]));
+    if (this.state !== 'menu') this.hud.update(this.devices.map((id) => RESET_KEYS[id]), this.view.viewpoints());
   }
 
   #handleMenus() {
     const { input } = this;
     const options = input.optionsPressed(this.devices);
     const pausePressed = input.keyPressed('Escape') || options;
-    const enter = input.keyPressed('Enter');
+    // Enter on a highlighted button already presses that button.
+    const enter = input.keyPressed('Enter') && !(document.activeElement instanceof HTMLButtonElement);
+    const menu = input.readMenu(performance.now());
+    if (this.state === 'results' && performance.now() < this.resultsReadyAt) menu.press = false;
+    if (this.state !== 'racing') this.focus.update(menu);
 
     if (this.state === 'menu') {
       this.startScreen.update();
@@ -162,6 +185,7 @@ class Game {
       this.simulation.step(controls, timestep);
       this.accumulator -= timestep;
     }
+    for (const event of this.simulation.race.takeEvents()) this.hud.showEvent(event);
     for (const { car, severity } of this.view.showImpacts(this.simulation.takeImpacts())) {
       this.input.rumble(this.devices[car], 0.3 + severity * 0.7, 0.4 + severity * 0.6, 120 + severity * 260);
       this.nextRumble = performance.now() + 380; // let the crash be felt over the nitro

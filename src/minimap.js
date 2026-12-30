@@ -2,6 +2,7 @@
 export class Minimap {
   constructor(canvas, track, colors, size) {
     this.track = track;
+    this.ring = ['#ff5a52', '#5c92ff'];
     this.colors = colors.map((c) => `#${c.toString(16).padStart(6, '0')}`);
     const xs = track.samples.map((p) => p.x);
     const zs = track.samples.map((p) => p.z);
@@ -27,7 +28,8 @@ export class Minimap {
     this.outline.closePath();
   }
 
-  draw(cars) {
+  // next: index of each player's next gate
+  draw(cars, gates, next) {
     const { ctx } = this;
     ctx.clearRect(0, 0, ...this.size);
     ctx.lineJoin = 'round';
@@ -45,6 +47,24 @@ export class Minimap {
     ctx.moveTo(...this.toMap(a.x, a.z));
     ctx.lineTo(...this.toMap(b.x, b.z));
     ctx.stroke();
+
+    // Checkpoints: small dots, ringed in the colour of a player who has to pass it next
+    gates.forEach((gate, i) => {
+      if (i === 0) return;
+      const at = this.toMap(gate.x, gate.z);
+      ctx.fillStyle = '#ff7a1a';
+      ctx.beginPath();
+      ctx.arc(...at, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      next.forEach((n, player) => {
+        if (n !== i) return;
+        ctx.strokeStyle = this.ring[player];
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(...at, 6 + player * 2.6, 0, Math.PI * 2);
+        ctx.stroke();
+      });
+    });
 
     ctx.strokeStyle = '#fff';
     ctx.lineWidth = 2;

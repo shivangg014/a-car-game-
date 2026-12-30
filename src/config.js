@@ -12,8 +12,12 @@ export const CONFIG = {
     countdownSeconds: 3, // length of 3-2-1 before GO
     resultsDelay: 1.5, // seconds before a button press can leave the results screen
     goMessageSeconds: 1, // how long "GO!" stays on screen
-    checkpoints: 16, // gates spread evenly round the lap; all must be passed in order
-    checkpointMargin: 8, // how far off the road edge still counts as passing a gate
+    lapChoices: [3, 4, 5], // offered on the start screen
+    // Places on the lap (0-1). All must be passed in order. Two are in the middle of the
+    // tight corners, so that cutting across the grass never pays.
+    checkpoints: [0.12, 0.24, 0.34, 0.475, 0.622, 0.73, 0.838, 0.945],
+    checkpointMargin: 1.8, // the flags stand this far off the road; pass between them
+    messageSeconds: 2.6, // how long checkpoint messages stay on screen
     gridDistance: 8, // how far behind the start line cars begin
     gridSpacing: 3, // sideways offset of each car from the centre line on the grid
     wrongWaySpeed: 3, // speed against the track direction that counts as wrong way

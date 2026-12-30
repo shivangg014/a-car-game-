@@ -15,7 +15,7 @@ export class Simulation {
     this.obstacles = new Obstacles(this.track);
     this.tunnels = new Tunnels(this.track, config.tunnels);
     this.tunnels.addObstacles(this.obstacles);
-    this.scenery = new Scenery(this.track, this.tunnels, config.scenery);
+    this.scenery = new Scenery(this.track, this.tunnels, config.scenery, this.#raceMarkers());
     this.scenery.addObstacles(this.obstacles);
     this.cars = [new CarPhysics(config.car), new CarPhysics(config.car)];
     this.race = new Race(this.track, this.cars.length, config.race);
@@ -23,7 +23,9 @@ export class Simulation {
     this.restart();
   }
 
-  restart() {
+  // laps: optional new race length
+  restart({ laps } = {}) {
+    if (laps) this.race.config.laps = laps;
     this.race.reset();
     this.impacts = [];
     this.cars.forEach((car, i) => {
@@ -73,6 +75,19 @@ export class Simulation {
 
   #reportImpact(car, hit) {
     if (hit.speed > 1 && this.impacts.length < 32) this.impacts.push({ car, ...hit });
+  }
+
+  // Flag poles at the checkpoints and the legs of the arch over the start line
+  #raceMarkers() {
+    const { checkpoints, checkpointMargin } = this.config.race;
+    const { track } = this;
+    const pair = (kind, at, lateral, radius) => [-1, 1].map((side) => ({
+      kind, side, radius, ...track.pointAt(at * track.length, side * lateral),
+    }));
+    return [
+      ...checkpoints.flatMap((at, i) => pair('flag', at, track.halfWidth + checkpointMargin, 0.09).map((m) => ({ ...m, gate: i + 1 }))),
+      ...pair('arch', 0, track.halfWidth + 1.5, 0.45),
+    ];
   }
 
   #controlsFor(i, controls) {

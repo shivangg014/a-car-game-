@@ -53,26 +53,5 @@ export function createTrackMesh(track, tunnels, materials) {
   const start = stripPieces(track, () => [[-half, 0.012], [half, 0.012]], { from: -1.5, to: 1.5 })[0];
   start.attributes.uv.array.forEach((v, i, uv) => { uv[i] = i % 2 ? (v + 1.5) / 3 : v / (half * 2); });
   add([start], new THREE.MeshStandardMaterial({ map: checkerTexture(16, 3), roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -12 }));
-  group.add(createBanner(track.pointAt(0), half + 1));
-  return group;
-}
-
-function createBanner(start, halfSpan) {
-  const group = new THREE.Group();
-  const metal = new THREE.MeshStandardMaterial({ color: 0x3b4252 });
-  for (const side of [-1, 1]) {
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.4, 7, 0.4), metal);
-    post.position.set(side * halfSpan, 3.5, 0);
-    group.add(post);
-  }
-  const board = new THREE.Mesh(
-    new THREE.BoxGeometry(halfSpan * 2 + 0.4, 1.4, 0.3),
-    new THREE.MeshStandardMaterial({ map: checkerTexture(24, 2) }),
-  );
-  board.position.y = 7;
-  group.add(board);
-  group.traverse((o) => { o.castShadow = true; });
-  group.position.set(start.x, start.y, start.z);
-  group.rotation.y = start.heading;
   return group;
 }

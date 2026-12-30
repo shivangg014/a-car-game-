@@ -8,6 +8,7 @@ import { createEnvironment } from './environment.js';
 import { IndoorShading } from './indoorShading.js';
 import { Grass } from './grass.js';
 import { Particles } from './particles.js';
+import { RaceMarkers } from './raceMarkers.js';
 import { createRoadside } from './roadside.js';
 import { RenderPipeline } from './renderPipeline.js';
 import { SpeedLines } from './speedLines.js';
@@ -42,6 +43,7 @@ export class View {
     this.tunnelMeshes = createTunnelMeshes(this.scene, simulation.tunnels, this.indoors, materials);
 
     this.roadside = createRoadside(this.scene, simulation.track, simulation.scenery, config.environment);
+    this.markers = new RaceMarkers(this.scene, simulation, simulation.cars.length);
     this.grass = new Grass(this.scene, simulation.track, (x, z) => (
       simulation.tunnels.onBank(x, z, 1) ? -5 : simulation.track.nearest(x, z).distance - simulation.track.halfWidth
     ));
@@ -113,6 +115,11 @@ export class View {
       this.models.forEach((m) => m.damage.upload());
     }
     for (const o of hidden) o.visible = false;
+  }
+
+  // Where each camera is and which way it looks, for arrows on the screen.
+  viewpoints() {
+    return this.cameras.map(({ camera, heading }) => ({ x: camera.position.x, z: camera.position.z, heading }));
   }
 
   // Undo crash damage, for a new race.
@@ -189,6 +196,7 @@ export class View {
     this.tunnelMeshes.update();
     this.forest.update(dt);
     this.grass.update(dt);
+    this.markers.update(dt);
     this.poses.forEach((pose, i) => this.forest.updateView(i, pose));
     this.pipeline.render((i) => {
       this.time.aimShadows(this.poses[i]);

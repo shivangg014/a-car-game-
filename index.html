@@ -27,13 +27,27 @@
           <section class="p2"><h2>Player 2</h2><div class="devices"></div><p class="keys"></p></section>
         </div>
         <p class="hint">Picking the other player's device swaps the two.</p>
-        <div id="quality" role="group" aria-label="Graphics quality">
-          <span>Graphics</span>
-          <button value="low">Low</button>
-          <button value="high">High</button>
+        <div class="options">
+          <div id="time" class="option" role="group" aria-label="Time of day">
+            <span>Time of day</span>
+            <button value="day">Day</button>
+            <button value="sunset">Sunset</button>
+            <button value="night">Night</button>
+          </div>
+          <div id="laps" class="option" role="group" aria-label="Laps">
+            <span>Laps</span>
+            <button value="3">3</button>
+            <button value="4">4</button>
+            <button value="5">5</button>
+          </div>
+          <div id="quality" class="option" role="group" aria-label="Graphics quality">
+            <span>Graphics</span>
+            <button value="low">Low</button>
+            <button value="high">High</button>
+          </div>
         </div>
         <button id="start-button" class="primary">Start race</button>
-        <p class="hint">or press Enter</p>
+        <p class="hint">Arrow keys or D-pad to move · Enter or Cross to choose</p>
       </div>
     </div>
 

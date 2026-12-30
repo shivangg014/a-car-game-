@@ -38,7 +38,10 @@ export class StartScreen {
     }));
   }
 
-  show() { this.root.hidden = false; }
+  show() {
+    this.root.hidden = false;
+    this.startButton.focus();
+  }
 
   hide() { this.root.hidden = true; }
 
@@ -85,21 +88,57 @@ export class StartScreen {
   }
 }
 
-// Low / High graphics buttons on the start screen.
-export class QualityPicker {
-  constructor(current, onChange) {
-    this.buttons = [...$('quality').querySelectorAll('button')];
+// A row of buttons of which one is chosen. The buttons are in index.html.
+export class Picker {
+  constructor(id, current, onChange) {
+    this.buttons = [...$(id).querySelectorAll('button')];
     for (const button of this.buttons) {
       button.addEventListener('click', () => {
         this.#select(button.value);
         onChange(button.value);
       });
     }
-    this.#select(current);
+    this.#select(String(current));
   }
 
-  #select(name) {
-    for (const b of this.buttons) b.setAttribute('aria-pressed', String(b.value === name));
+  #select(value) {
+    for (const b of this.buttons) b.setAttribute('aria-pressed', String(b.value === value));
+  }
+}
+
+// Moves the highlight between the buttons of whichever screen is open.
+export class MenuFocus {
+  // Highlight the screen's main button.
+  focusMain(root) {
+    root.querySelector('button.primary')?.focus();
+  }
+
+  update({ move, press }) {
+    const root = [...document.querySelectorAll('.overlay')].filter((o) => !o.hidden).at(-1);
+    if (!root) return;
+    const buttons = [...root.querySelectorAll('button')].filter((b) => !b.disabled && b.offsetParent);
+    const current = buttons.includes(document.activeElement) ? document.activeElement : null;
+    if (move) {
+      if (!current) this.focusMain(root);
+      else this.#nearest(buttons, current, move)?.focus();
+    }
+    if (press) (current ?? root.querySelector('button.primary'))?.click();
+  }
+
+  #nearest(buttons, current, [mx, my]) {
+    const middle = (b) => { const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; };
+    const [cx, cy] = middle(current);
+    let best = null;
+    let bestScore = Infinity;
+    for (const b of buttons) {
+      const [x, y] = middle(b);
+      const forward = (x - cx) * mx + (y - cy) * my;
+      const sideways = Math.abs(mx ? y - cy : x - cx);
+      if (forward < 6 || (mx && sideways > 20)) continue; // left and right stay in the row
+      const score = forward * (my ? 3 : 1) + sideways;
+      if (score < bestScore) { bestScore = score; best = b; }
+    }
+    return best;
   }
 }
 
@@ -121,6 +160,7 @@ export class Dialog {
     }));
     this.primary = buttons.find((b) => b.primary);
     this.root.hidden = false;
+    $('dialog-buttons').querySelector('button.primary')?.focus();
   }
 
   confirm() { this.primary?.onClick(); }

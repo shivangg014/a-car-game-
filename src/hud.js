@@ -15,6 +15,7 @@ const HALF_TEMPLATE = `
     <div class="timing"><span class="lap"></span><b class="time"></b></div>
   </div>
   <div class="message"></div>
+  <div class="arrow"><svg viewBox="-50 -50 100 100"><path d="M0-42 34 6H14V40H-14V6H-34Z"/></svg></div>
   <div class="nitro"><span>NITRO</span><div class="bar"><i></i></div></div>
   <div class="speed"><span class="kmh"></span><small>km/h</small></div>`;
 
@@ -28,22 +29,37 @@ export class Hud {
       half.innerHTML = HALF_TEMPLATE;
       const get = (name) => half.querySelector(`.${name}`);
       return {
-        position: get('position'), lap: get('lap'), time: get('time'), message: get('message'), speed: get('kmh'),
+        position: get('position'), lap: get('lap'), time: get('time'), message: get('message'), arrow: get('arrow'), arrowShape: half.querySelector('.arrow svg'), speed: get('kmh'),
         nitro: get('nitro'), fuel: half.querySelector('.bar i'),
       };
     });
+    this.reset();
     this.minimap = new Minimap(
       document.getElementById('minimap'), simulation.track,
       config.carModel.playerColors, config.display.minimapSize,
     );
   }
 
+  // Forget messages from the last race.
+  reset() {
+    this.notes = [null, null];
+  }
+
+  // Show a race event (from Race.takeEvents) to the player it belongs to.
+  showEvent({ type, player, number, time, difference }) {
+    const { race } = this.simulation;
+    if (type !== 'checkpoint' && type !== 'lap') return;
+    const title = type === 'lap' ? `Lap ${number} done` : `Checkpoint ${number}/${race.gates.length - 1}`;
+    const change = difference === null ? '' : ` (${difference < 0 ? '−' : '+'}${Math.abs(difference).toFixed(2)})`;
+    this.notes[player] = { title, detail: formatTime(time) + change, until: race.time + race.config.messageSeconds };
+  }
+
   setVisible(visible) {
     this.root.hidden = !visible;
   }
 
-  // resetKeys: name of each player's reset button, for the hints.
-  update(resetKeys) {
+  // resetKeys: name of each player's reset button. views: { x, z, heading } of each camera.
+  update(resetKeys, views) {
     const { race, cars } = this.simulation;
     this.halves.forEach((el, i) => {
       el.position.textContent = race.players[i].position === 1 ? '1st' : '2nd';
@@ -54,18 +70,36 @@ export class Hud {
       el.fuel.style.transform = `scaleX(${nitro.fuel})`;
       el.nitro.classList.toggle('boosting', nitro.active);
       el.nitro.classList.toggle('empty', nitro.fuel < 0.02);
-      el.message.textContent = this.#message(race, i, resetKeys[i]);
+      const [title, detail = ''] = this.#message(race, i, resetKeys[i]);
+      const key = `${title}|${detail}`;
+      if (el.shown !== key) {
+        el.shown = key;
+        const small = document.createElement('small');
+        small.textContent = detail;
+        el.message.replaceChildren(title, small);
+      }
+      const missed = race.players[i].missedGate && !race.isFinished(i);
+      el.message.classList.toggle('warning', missed || race.players[i].wrongWay);
+      el.arrow.hidden = !missed;
+      if (missed) { // points at the missed checkpoint, as seen from this player's camera
+        const gate = race.gates[race.nextGateIndex(i)];
+        const { x, z, heading } = views[i];
+        const right = heading - Math.atan2(gate.x - x, gate.z - z);
+        el.arrowShape.style.transform = `rotate(${right}rad)`;
+      }
     });
     this.countdown.textContent = this.#countdownText(race);
-    this.minimap.draw(cars);
+    this.minimap.draw(cars, race.gates, cars.map((_, i) => (race.isFinished(i) ? -1 : race.nextGateIndex(i))));
   }
 
   #message(race, i, resetKey) {
     const player = race.players[i];
-    if (race.isFinished(i)) return `Finished! ${formatTime(player.finishTime)}`;
-    if (player.missedGate) return `Checkpoint missed: press ${resetKey} to go back`;
-    if (player.wrongWay) return 'Wrong way!';
-    return '';
+    const note = this.notes[i];
+    if (race.isFinished(i)) return ['Finished!', formatTime(player.finishTime)];
+    if (player.missedGate) return ['Missed checkpoint', `Follow the arrow, or press ${resetKey}`];
+    if (player.wrongWay) return ['Wrong way!'];
+    if (note && race.time < note.until) return [note.title, note.detail];
+    return [''];
   }
 
   #countdownText(race) {

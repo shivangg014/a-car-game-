@@ -130,10 +130,58 @@ test('cutting the track does not count, and reset cannot be used to skip', () =>
   run(sim, 0.1, () => [IDLE, IDLE]);
   assert.equal(race.players[0].missedGate, true);
   sim.resetCar(0);
-  assert.ok(track.nearest(cars[0].x, cars[0].z).s < 5);
+  assert.ok(track.nearest(cars[0].x, cars[0].z).s < 5, 'back to where real driving stopped');
   place(track.length * 0.97);
   run(sim, 4, () => [GAS, IDLE]);
   assert.equal(race.players[0].lapTimes.length, 0);
+});
+
+test('checkpoints: 8, passed in order, with split times and a warning when missed', () => {
+  const sim = new Simulation();
+  const { race, track, cars } = sim;
+  assert.equal(race.gates.length, 9);
+  for (const g of race.gates) assert.ok(sim.tunnels.depthAt(g.s) < -10, 'flags stand in the open');
+  sim.restart({ laps: 4 });
+  skipCountdown(sim);
+  const events = [];
+  run(sim, 105, () => {
+    events.push(...race.takeEvents().filter((e) => e.player === 0));
+    return [autopilot(track, cars[0]), IDLE];
+  }, () => race.players[0].lapTimes.length === 1 && race.players[0].gatesPassed === 10);
+  events.push(...race.takeEvents().filter((e) => e.player === 0));
+  assert.deepEqual(events.map((e) => e.type), [...Array(8).fill('checkpoint'), 'lap', 'checkpoint']);
+  assert.deepEqual(events.map((e) => e.number), [1, 2, 3, 4, 5, 6, 7, 8, 1, 1]);
+  assert.ok(events.slice(0, 9).every((e, i) => i === 0 || e.time > events[i - 1].time));
+  assert.ok(events[9].difference < 0, 'the flying lap beats the standing start');
+  assert.equal(race.lap(0), 2);
+
+  // Drive round the outside of the flags at checkpoint 2
+  const gate = race.gates[2];
+  cars[0].placeAt(track.pointAt(gate.s - 20, track.halfWidth + 4));
+  race.carMoved(0);
+  race.players[0].reach = race.gates[1].gap - 20;
+  run(sim, 4, () => [autopilot(track, cars[0], { lateral: track.halfWidth + 4, pace: 0.5 }), IDLE], () => race.players[0].missedGate);
+  assert.equal(race.players[0].missedGate, true);
+  assert.equal(race.nextGateIndex(0), 2);
+  assert.equal(race.takeEvents().at(-1).type, 'missed');
+  sim.resetCar(0);
+  const back = track.delta(track.nearest(cars[0].x, cars[0].z).s, gate.s);
+  assert.ok(back > 5 && back < 30, 'a reset puts the car just before the missed checkpoint');
+});
+
+test('cutting across the grass between two checkpoints is never faster than the road', () => {
+  const { race, track } = new Simulation();
+  const { grassTopSpeed, topSpeed } = CONFIG.car;
+  for (const gate of race.gates) {
+    for (let a = 0; a < gate.gap; a += 12) {
+      for (let b = a + 60; b < gate.gap; b += 12) {
+        const p = track.pointAt(gate.s + a);
+        const q = track.pointAt(gate.s + b);
+        const offRoad = Math.hypot(p.x - q.x, p.z - q.z) - track.config.width;
+        assert.ok(offRoad / grassTopSpeed > (b - a) / (topSpeed * 0.95), `cut from ${(gate.s + a).toFixed()} to ${(gate.s + b).toFixed()}`);
+      }
+    }
+  }
 });
 
 test('wrong way warning appears', () => {
